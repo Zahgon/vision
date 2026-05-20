@@ -126,5 +126,3 @@ class SVHN(VisionDataset):
         md5 = self.split_list[self.split][2]
         download_url(self.url, self.root, self.filename, md5)
 
-    def extra_repr(self) -> str:
-        return "Split: {split}".format(**self.__dict__)

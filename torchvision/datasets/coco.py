@@ -38,12 +38,7 @@ class CocoDetection(VisionDataset):
         self.coco = COCO(annFile)
         self.ids = list(sorted(self.coco.imgs.keys()))
 
-    def _load_image(self, id: int) -> Image.Image:
-        path = self.coco.loadImgs(id)[0]["file_name"]
-        return Image.open(os.path.join(self.root, path)).convert("RGB")
 
-    def _load_target(self, id: int) -> list[Any]:
-        return self.coco.loadAnns(self.coco.getAnnIds(id))
 
     def __getitem__(self, index: int) -> tuple[Any, Any]:
 
@@ -107,5 +102,3 @@ class CocoCaptions(CocoDetection):
 
     """
 
-    def _load_target(self, id: int) -> list[str]:
-        return [ann["caption"] for ann in super()._load_target(id)]

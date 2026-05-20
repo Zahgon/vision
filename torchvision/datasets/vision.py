@@ -79,12 +79,7 @@ class VisionDataset(data.Dataset[T_co]):
         lines = [head] + [" " * self._repr_indent + line for line in body]
         return "\n".join(lines)
 
-    def _format_transform_repr(self, transform: Callable, head: str) -> list[str]:
-        lines = transform.__repr__().splitlines()
-        return [f"{head}{lines[0]}"] + ["{}{}".format(" " * len(head), line) for line in lines[1:]]
 
-    def extra_repr(self) -> str:
-        return ""
 
 
 class StandardTransform:
@@ -99,9 +94,6 @@ class StandardTransform:
             target = self.target_transform(target)
         return input, target
 
-    def _format_transform_repr(self, transform: Callable, head: str) -> list[str]:
-        lines = transform.__repr__().splitlines()
-        return [f"{head}{lines[0]}"] + ["{}{}".format(" " * len(head), line) for line in lines[1:]]
 
     def __repr__(self) -> str:
         body = [self.__class__.__name__]

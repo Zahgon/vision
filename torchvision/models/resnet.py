@@ -39,21 +39,12 @@ __all__ = [
 
 def conv3x3(in_planes: int, out_planes: int, stride: int = 1, groups: int = 1, dilation: int = 1) -> nn.Conv2d:
     """3x3 convolution with padding"""
-    return nn.Conv2d(
-        in_planes,
-        out_planes,
-        kernel_size=3,
-        stride=stride,
-        padding=dilation,
-        groups=groups,
-        bias=False,
-        dilation=dilation,
-    )
+    pass
 
 
 def conv1x1(in_planes: int, out_planes: int, stride: int = 1) -> nn.Conv2d:
     """1x1 convolution"""
-    return nn.Conv2d(in_planes, out_planes, kernel_size=1, stride=stride, bias=False)
+    pass
 
 
 class BasicBlock(nn.Module):
@@ -86,23 +77,6 @@ class BasicBlock(nn.Module):
         self.downsample = downsample
         self.stride = stride
 
-    def forward(self, x: Tensor) -> Tensor:
-        identity = x
-
-        out = self.conv1(x)
-        out = self.bn1(out)
-        out = self.relu(out)
-
-        out = self.conv2(out)
-        out = self.bn2(out)
-
-        if self.downsample is not None:
-            identity = self.downsample(x)
-
-        out += identity
-        out = self.relu(out)
-
-        return out
 
 
 class Bottleneck(nn.Module):
@@ -140,27 +114,6 @@ class Bottleneck(nn.Module):
         self.downsample = downsample
         self.stride = stride
 
-    def forward(self, x: Tensor) -> Tensor:
-        identity = x
-
-        out = self.conv1(x)
-        out = self.bn1(out)
-        out = self.relu(out)
-
-        out = self.conv2(out)
-        out = self.bn2(out)
-        out = self.relu(out)
-
-        out = self.conv3(out)
-        out = self.bn3(out)
-
-        if self.downsample is not None:
-            identity = self.downsample(x)
-
-        out += identity
-        out = self.relu(out)
-
-        return out
 
 
 class ResNet(nn.Module):
@@ -222,67 +175,8 @@ class ResNet(nn.Module):
                 elif isinstance(m, BasicBlock) and m.bn2.weight is not None:
                     nn.init.constant_(m.bn2.weight, 0)  # type: ignore[arg-type]
 
-    def _make_layer(
-        self,
-        block: type[Union[BasicBlock, Bottleneck]],
-        planes: int,
-        blocks: int,
-        stride: int = 1,
-        dilate: bool = False,
-    ) -> nn.Sequential:
-        norm_layer = self._norm_layer
-        downsample = None
-        previous_dilation = self.dilation
-        if dilate:
-            self.dilation *= stride
-            stride = 1
-        if stride != 1 or self.inplanes != planes * block.expansion:
-            downsample = nn.Sequential(
-                conv1x1(self.inplanes, planes * block.expansion, stride),
-                norm_layer(planes * block.expansion),
-            )
 
-        layers = []
-        layers.append(
-            block(
-                self.inplanes, planes, stride, downsample, self.groups, self.base_width, previous_dilation, norm_layer
-            )
-        )
-        self.inplanes = planes * block.expansion
-        for _ in range(1, blocks):
-            layers.append(
-                block(
-                    self.inplanes,
-                    planes,
-                    groups=self.groups,
-                    base_width=self.base_width,
-                    dilation=self.dilation,
-                    norm_layer=norm_layer,
-                )
-            )
 
-        return nn.Sequential(*layers)
-
-    def _forward_impl(self, x: Tensor) -> Tensor:
-        # See note [TorchScript super()]
-        x = self.conv1(x)
-        x = self.bn1(x)
-        x = self.relu(x)
-        x = self.maxpool(x)
-
-        x = self.layer1(x)
-        x = self.layer2(x)
-        x = self.layer3(x)
-        x = self.layer4(x)
-
-        x = self.avgpool(x)
-        x = torch.flatten(x, 1)
-        x = self.fc(x)
-
-        return x
-
-    def forward(self, x: Tensor) -> Tensor:
-        return self._forward_impl(x)
 
 
 def _resnet(
@@ -700,9 +594,7 @@ def resnet18(*, weights: Optional[ResNet18_Weights] = None, progress: bool = Tru
     .. autoclass:: torchvision.models.ResNet18_Weights
         :members:
     """
-    weights = ResNet18_Weights.verify(weights)
-
-    return _resnet(BasicBlock, [2, 2, 2, 2], weights, progress, **kwargs)
+    pass
 
 
 @register_model()
@@ -726,9 +618,7 @@ def resnet34(*, weights: Optional[ResNet34_Weights] = None, progress: bool = Tru
     .. autoclass:: torchvision.models.ResNet34_Weights
         :members:
     """
-    weights = ResNet34_Weights.verify(weights)
-
-    return _resnet(BasicBlock, [3, 4, 6, 3], weights, progress, **kwargs)
+    pass
 
 
 @register_model()
@@ -822,9 +712,7 @@ def resnet152(*, weights: Optional[ResNet152_Weights] = None, progress: bool = T
     .. autoclass:: torchvision.models.ResNet152_Weights
         :members:
     """
-    weights = ResNet152_Weights.verify(weights)
-
-    return _resnet(Bottleneck, [3, 8, 36, 3], weights, progress, **kwargs)
+    pass
 
 
 @register_model()
@@ -850,11 +738,7 @@ def resnext50_32x4d(
     .. autoclass:: torchvision.models.ResNeXt50_32X4D_Weights
         :members:
     """
-    weights = ResNeXt50_32X4D_Weights.verify(weights)
-
-    _ovewrite_named_param(kwargs, "groups", 32)
-    _ovewrite_named_param(kwargs, "width_per_group", 4)
-    return _resnet(Bottleneck, [3, 4, 6, 3], weights, progress, **kwargs)
+    pass
 
 
 @register_model()
@@ -880,11 +764,7 @@ def resnext101_32x8d(
     .. autoclass:: torchvision.models.ResNeXt101_32X8D_Weights
         :members:
     """
-    weights = ResNeXt101_32X8D_Weights.verify(weights)
-
-    _ovewrite_named_param(kwargs, "groups", 32)
-    _ovewrite_named_param(kwargs, "width_per_group", 8)
-    return _resnet(Bottleneck, [3, 4, 23, 3], weights, progress, **kwargs)
+    pass
 
 
 @register_model()
@@ -910,11 +790,7 @@ def resnext101_64x4d(
     .. autoclass:: torchvision.models.ResNeXt101_64X4D_Weights
         :members:
     """
-    weights = ResNeXt101_64X4D_Weights.verify(weights)
-
-    _ovewrite_named_param(kwargs, "groups", 64)
-    _ovewrite_named_param(kwargs, "width_per_group", 4)
-    return _resnet(Bottleneck, [3, 4, 23, 3], weights, progress, **kwargs)
+    pass
 
 
 @register_model()
@@ -945,10 +821,7 @@ def wide_resnet50_2(
     .. autoclass:: torchvision.models.Wide_ResNet50_2_Weights
         :members:
     """
-    weights = Wide_ResNet50_2_Weights.verify(weights)
-
-    _ovewrite_named_param(kwargs, "width_per_group", 64 * 2)
-    return _resnet(Bottleneck, [3, 4, 6, 3], weights, progress, **kwargs)
+    pass
 
 
 @register_model()
@@ -979,7 +852,4 @@ def wide_resnet101_2(
     .. autoclass:: torchvision.models.Wide_ResNet101_2_Weights
         :members:
     """
-    weights = Wide_ResNet101_2_Weights.verify(weights)
-
-    _ovewrite_named_param(kwargs, "width_per_group", 64 * 2)
-    return _resnet(Bottleneck, [3, 4, 23, 3], weights, progress, **kwargs)
+    pass

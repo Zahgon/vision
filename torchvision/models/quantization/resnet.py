@@ -39,22 +39,6 @@ class QuantizableBasicBlock(BasicBlock):
         super().__init__(*args, **kwargs)
         self.add_relu = torch.nn.quantized.FloatFunctional()
 
-    def forward(self, x: Tensor) -> Tensor:
-        identity = x
-
-        out = self.conv1(x)
-        out = self.bn1(out)
-        out = self.relu(out)
-
-        out = self.conv2(out)
-        out = self.bn2(out)
-
-        if self.downsample is not None:
-            identity = self.downsample(x)
-
-        out = self.add_relu.add_relu(out, identity)
-
-        return out
 
     def fuse_model(self, is_qat: Optional[bool] = None) -> None:
         _fuse_modules(self, [["conv1", "bn1", "relu"], ["conv2", "bn2"]], is_qat, inplace=True)
@@ -69,23 +53,6 @@ class QuantizableBottleneck(Bottleneck):
         self.relu1 = nn.ReLU(inplace=False)
         self.relu2 = nn.ReLU(inplace=False)
 
-    def forward(self, x: Tensor) -> Tensor:
-        identity = x
-        out = self.conv1(x)
-        out = self.bn1(out)
-        out = self.relu1(out)
-        out = self.conv2(out)
-        out = self.bn2(out)
-        out = self.relu2(out)
-
-        out = self.conv3(out)
-        out = self.bn3(out)
-
-        if self.downsample is not None:
-            identity = self.downsample(x)
-        out = self.skip_add_relu.add_relu(out, identity)
-
-        return out
 
     def fuse_model(self, is_qat: Optional[bool] = None) -> None:
         _fuse_modules(
@@ -102,14 +69,6 @@ class QuantizableResNet(ResNet):
         self.quant = torch.ao.quantization.QuantStub()
         self.dequant = torch.ao.quantization.DeQuantStub()
 
-    def forward(self, x: Tensor) -> Tensor:
-        x = self.quant(x)
-        # Ensure scriptability
-        # super(QuantizableResNet,self).forward(x)
-        # is not scriptable
-        x = self._forward_impl(x)
-        x = self.dequant(x)
-        return x
 
     def fuse_model(self, is_qat: Optional[bool] = None) -> None:
         r"""Fuse conv/bn/relu modules in resnet models
@@ -327,9 +286,7 @@ def resnet18(
         :members:
         :noindex:
     """
-    weights = (ResNet18_QuantizedWeights if quantize else ResNet18_Weights).verify(weights)
-
-    return _resnet(QuantizableBasicBlock, [2, 2, 2, 2], weights, progress, quantize, **kwargs)
+    pass
 
 
 @register_model(name="quantized_resnet50")
@@ -431,11 +388,7 @@ def resnext101_32x8d(
         :members:
         :noindex:
     """
-    weights = (ResNeXt101_32X8D_QuantizedWeights if quantize else ResNeXt101_32X8D_Weights).verify(weights)
-
-    _ovewrite_named_param(kwargs, "groups", 32)
-    _ovewrite_named_param(kwargs, "width_per_group", 8)
-    return _resnet(QuantizableBottleneck, [3, 4, 23, 3], weights, progress, quantize, **kwargs)
+    pass
 
 
 @register_model(name="quantized_resnext101_64x4d")
@@ -485,8 +438,4 @@ def resnext101_64x4d(
         :members:
         :noindex:
     """
-    weights = (ResNeXt101_64X4D_QuantizedWeights if quantize else ResNeXt101_64X4D_Weights).verify(weights)
-
-    _ovewrite_named_param(kwargs, "groups", 64)
-    _ovewrite_named_param(kwargs, "width_per_group", 4)
-    return _resnet(QuantizableBottleneck, [3, 4, 23, 3], weights, progress, quantize, **kwargs)
+    pass

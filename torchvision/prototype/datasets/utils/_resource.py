@@ -49,9 +49,6 @@ class OnlineResource(abc.ABC):
                 )
         self._preprocess = preprocess
 
-    @staticmethod
-    def _extract(file: pathlib.Path) -> None:
-        extract_archive(str(file), to_path=str(file).replace("".join(file.suffixes), ""), remove_finished=False)
 
     @staticmethod
     def _decompress(file: pathlib.Path) -> None:

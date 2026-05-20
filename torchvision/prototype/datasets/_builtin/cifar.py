@@ -62,27 +62,8 @@ class _CifarBase(Dataset):
             )
         ]
 
-    def _unpickle(self, data: tuple[str, io.BytesIO]) -> dict[str, Any]:
-        _, file = data
-        content = cast(dict[str, Any], pickle.load(file, encoding="latin1"))
-        file.close()
-        return content
 
-    def _prepare_sample(self, data: tuple[np.ndarray, int]) -> dict[str, Any]:
-        image_array, category_idx = data
-        return dict(
-            image=Image(image_array),
-            label=Label(category_idx, categories=self._categories),
-        )
 
-    def _datapipe(self, resource_dps: list[IterDataPipe]) -> IterDataPipe[dict[str, Any]]:
-        dp = resource_dps[0]
-        dp = Filter(dp, self._is_data_file)
-        dp = Mapper(dp, self._unpickle)
-        dp = CifarFileReader(dp, labels_key=self._LABELS_KEY)
-        dp = hint_shuffling(dp)
-        dp = hint_sharding(dp)
-        return Mapper(dp, self._prepare_sample)
 
     def __len__(self) -> int:
         return 50_000 if self._split == "train" else 10_000
@@ -115,9 +96,6 @@ class Cifar10(_CifarBase):
     _CATEGORIES_KEY = "label_names"
     _categories = _cifar10_info()["categories"]
 
-    def _is_data_file(self, data: tuple[str, Any]) -> bool:
-        path = pathlib.Path(data[0])
-        return path.name.startswith("data" if self._split == "train" else "test")
 
 
 @register_info("cifar100")
@@ -138,6 +116,3 @@ class Cifar100(_CifarBase):
     _CATEGORIES_KEY = "fine_label_names"
     _categories = _cifar100_info()["categories"]
 
-    def _is_data_file(self, data: tuple[str, Any]) -> bool:
-        path = pathlib.Path(data[0])
-        return path.name == self._split

@@ -37,9 +37,6 @@ class Conv3DSimple(nn.Conv3d):
             bias=False,
         )
 
-    @staticmethod
-    def get_downsample_stride(stride: int) -> tuple[int, int, int]:
-        return stride, stride, stride
 
 
 class Conv2Plus1D(nn.Sequential):
@@ -60,9 +57,6 @@ class Conv2Plus1D(nn.Sequential):
             ),
         )
 
-    @staticmethod
-    def get_downsample_stride(stride: int) -> tuple[int, int, int]:
-        return stride, stride, stride
 
 
 class Conv3DNoTemporal(nn.Conv3d):
@@ -79,9 +73,6 @@ class Conv3DNoTemporal(nn.Conv3d):
             bias=False,
         )
 
-    @staticmethod
-    def get_downsample_stride(stride: int) -> tuple[int, int, int]:
-        return 1, stride, stride
 
 
 class BasicBlock(nn.Module):
@@ -107,18 +98,6 @@ class BasicBlock(nn.Module):
         self.downsample = downsample
         self.stride = stride
 
-    def forward(self, x: Tensor) -> Tensor:
-        residual = x
-
-        out = self.conv1(x)
-        out = self.conv2(out)
-        if self.downsample is not None:
-            residual = self.downsample(x)
-
-        out += residual
-        out = self.relu(out)
-
-        return out
 
 
 class Bottleneck(nn.Module):
@@ -154,20 +133,6 @@ class Bottleneck(nn.Module):
         self.downsample = downsample
         self.stride = stride
 
-    def forward(self, x: Tensor) -> Tensor:
-        residual = x
-
-        out = self.conv1(x)
-        out = self.conv2(out)
-        out = self.conv3(out)
-
-        if self.downsample is not None:
-            residual = self.downsample(x)
-
-        out += residual
-        out = self.relu(out)
-
-        return out
 
 
 class BasicStem(nn.Sequential):
@@ -248,65 +213,9 @@ class VideoResNet(nn.Module):
                 if isinstance(m, Bottleneck):
                     nn.init.constant_(m.bn3.weight, 0)  # type: ignore[union-attr, arg-type]
 
-    def forward(self, x: Tensor) -> Tensor:
-        x = self.stem(x)
-
-        x = self.layer1(x)
-        x = self.layer2(x)
-        x = self.layer3(x)
-        x = self.layer4(x)
-
-        x = self.avgpool(x)
-        # Flatten the layer to fc
-        x = x.flatten(1)
-        x = self.fc(x)
-
-        return x
-
-    def _make_layer(
-        self,
-        block: type[Union[BasicBlock, Bottleneck]],
-        conv_builder: type[Union[Conv3DSimple, Conv3DNoTemporal, Conv2Plus1D]],
-        planes: int,
-        blocks: int,
-        stride: int = 1,
-    ) -> nn.Sequential:
-        downsample = None
-
-        if stride != 1 or self.inplanes != planes * block.expansion:
-            ds_stride = conv_builder.get_downsample_stride(stride)
-            downsample = nn.Sequential(
-                nn.Conv3d(self.inplanes, planes * block.expansion, kernel_size=1, stride=ds_stride, bias=False),
-                nn.BatchNorm3d(planes * block.expansion),
-            )
-        layers = []
-        layers.append(block(self.inplanes, planes, conv_builder, stride, downsample))
-
-        self.inplanes = planes * block.expansion
-        for i in range(1, blocks):
-            layers.append(block(self.inplanes, planes, conv_builder))
-
-        return nn.Sequential(*layers)
 
 
-def _video_resnet(
-    block: type[Union[BasicBlock, Bottleneck]],
-    conv_makers: Sequence[type[Union[Conv3DSimple, Conv3DNoTemporal, Conv2Plus1D]]],
-    layers: list[int],
-    stem: Callable[..., nn.Module],
-    weights: Optional[WeightsEnum],
-    progress: bool,
-    **kwargs: Any,
-) -> VideoResNet:
-    if weights is not None:
-        _ovewrite_named_param(kwargs, "num_classes", len(weights.meta["categories"]))
 
-    model = VideoResNet(block, conv_makers, layers, stem, **kwargs)
-
-    if weights is not None:
-        model.load_state_dict(weights.get_state_dict(progress=progress, check_hash=True))
-
-    return model
 
 
 _COMMON_META = {
@@ -404,17 +313,7 @@ def r3d_18(*, weights: Optional[R3D_18_Weights] = None, progress: bool = True, *
     .. autoclass:: torchvision.models.video.R3D_18_Weights
         :members:
     """
-    weights = R3D_18_Weights.verify(weights)
-
-    return _video_resnet(
-        BasicBlock,
-        [Conv3DSimple] * 4,
-        [2, 2, 2, 2],
-        BasicStem,
-        weights,
-        progress,
-        **kwargs,
-    )
+    pass
 
 
 @register_model()
@@ -441,17 +340,7 @@ def mc3_18(*, weights: Optional[MC3_18_Weights] = None, progress: bool = True, *
     .. autoclass:: torchvision.models.video.MC3_18_Weights
         :members:
     """
-    weights = MC3_18_Weights.verify(weights)
-
-    return _video_resnet(
-        BasicBlock,
-        [Conv3DSimple] + [Conv3DNoTemporal] * 3,  # type: ignore[list-item]
-        [2, 2, 2, 2],
-        BasicStem,
-        weights,
-        progress,
-        **kwargs,
-    )
+    pass
 
 
 @register_model()
@@ -478,17 +367,7 @@ def r2plus1d_18(*, weights: Optional[R2Plus1D_18_Weights] = None, progress: bool
     .. autoclass:: torchvision.models.video.R2Plus1D_18_Weights
         :members:
     """
-    weights = R2Plus1D_18_Weights.verify(weights)
-
-    return _video_resnet(
-        BasicBlock,
-        [Conv2Plus1D] * 4,
-        [2, 2, 2, 2],
-        R2Plus1dStem,
-        weights,
-        progress,
-        **kwargs,
-    )
+    pass
 
 
 # The dictionary below is internal implementation detail and will be removed in v0.15

@@ -35,49 +35,10 @@ class QuantizableSqueezeExcitation(SqueezeExcitation):
         super().__init__(*args, **kwargs)
         self.skip_mul = nn.quantized.FloatFunctional()
 
-    def forward(self, input: Tensor) -> Tensor:
-        return self.skip_mul.mul(self._scale(input), input)
 
     def fuse_model(self, is_qat: Optional[bool] = None) -> None:
         _fuse_modules(self, ["fc1", "activation"], is_qat, inplace=True)
 
-    def _load_from_state_dict(
-        self,
-        state_dict,
-        prefix,
-        local_metadata,
-        strict,
-        missing_keys,
-        unexpected_keys,
-        error_msgs,
-    ):
-        version = local_metadata.get("version", None)
-
-        if hasattr(self, "qconfig") and (version is None or version < 2):
-            default_state_dict = {
-                "scale_activation.activation_post_process.scale": torch.tensor([1.0]),
-                "scale_activation.activation_post_process.activation_post_process.scale": torch.tensor([1.0]),
-                "scale_activation.activation_post_process.zero_point": torch.tensor([0], dtype=torch.int32),
-                "scale_activation.activation_post_process.activation_post_process.zero_point": torch.tensor(
-                    [0], dtype=torch.int32
-                ),
-                "scale_activation.activation_post_process.fake_quant_enabled": torch.tensor([1]),
-                "scale_activation.activation_post_process.observer_enabled": torch.tensor([1]),
-            }
-            for k, v in default_state_dict.items():
-                full_key = prefix + k
-                if full_key not in state_dict:
-                    state_dict[full_key] = v
-
-        super()._load_from_state_dict(
-            state_dict,
-            prefix,
-            local_metadata,
-            strict,
-            missing_keys,
-            unexpected_keys,
-            error_msgs,
-        )
 
 
 class QuantizableInvertedResidual(InvertedResidual):
@@ -86,11 +47,6 @@ class QuantizableInvertedResidual(InvertedResidual):
         super().__init__(*args, se_layer=QuantizableSqueezeExcitation, **kwargs)  # type: ignore[misc]
         self.skip_add = nn.quantized.FloatFunctional()
 
-    def forward(self, x: Tensor) -> Tensor:
-        if self.use_res_connect:
-            return self.skip_add.add(x, self.block(x))
-        else:
-            return self.block(x)
 
 
 class QuantizableMobileNetV3(MobileNetV3):
@@ -105,11 +61,6 @@ class QuantizableMobileNetV3(MobileNetV3):
         self.quant = QuantStub()
         self.dequant = DeQuantStub()
 
-    def forward(self, x: Tensor) -> Tensor:
-        x = self.quant(x)
-        x = self._forward_impl(x)
-        x = self.dequant(x)
-        return x
 
     def fuse_model(self, is_qat: Optional[bool] = None) -> None:
         for m in self.modules():

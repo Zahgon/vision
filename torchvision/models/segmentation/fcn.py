@@ -99,19 +99,6 @@ class FCN_ResNet101_Weights(WeightsEnum):
     DEFAULT = COCO_WITH_VOC_LABELS_V1
 
 
-def _fcn_resnet(
-    backbone: ResNet,
-    num_classes: int,
-    aux: Optional[bool],
-) -> FCN:
-    return_layers = {"layer4": "out"}
-    if aux:
-        return_layers["layer3"] = "aux"
-    backbone = IntermediateLayerGetter(backbone, return_layers=return_layers)
-
-    aux_classifier = FCNHead(1024, num_classes) if aux else None
-    classifier = FCNHead(2048, num_classes)
-    return FCN(backbone, classifier, aux_classifier)
 
 
 @register_model()
@@ -153,24 +140,7 @@ def fcn_resnet50(
     .. autoclass:: torchvision.models.segmentation.FCN_ResNet50_Weights
         :members:
     """
-
-    weights = FCN_ResNet50_Weights.verify(weights)
-    weights_backbone = ResNet50_Weights.verify(weights_backbone)
-
-    if weights is not None:
-        weights_backbone = None
-        num_classes = _ovewrite_value_param("num_classes", num_classes, len(weights.meta["categories"]))
-        aux_loss = _ovewrite_value_param("aux_loss", aux_loss, True)
-    elif num_classes is None:
-        num_classes = 21
-
-    backbone = resnet50(weights=weights_backbone, replace_stride_with_dilation=[False, True, True])
-    model = _fcn_resnet(backbone, num_classes, aux_loss)
-
-    if weights is not None:
-        model.load_state_dict(weights.get_state_dict(progress=progress, check_hash=True))
-
-    return model
+    pass
 
 
 @register_model()
@@ -212,21 +182,4 @@ def fcn_resnet101(
     .. autoclass:: torchvision.models.segmentation.FCN_ResNet101_Weights
         :members:
     """
-
-    weights = FCN_ResNet101_Weights.verify(weights)
-    weights_backbone = ResNet101_Weights.verify(weights_backbone)
-
-    if weights is not None:
-        weights_backbone = None
-        num_classes = _ovewrite_value_param("num_classes", num_classes, len(weights.meta["categories"]))
-        aux_loss = _ovewrite_value_param("aux_loss", aux_loss, True)
-    elif num_classes is None:
-        num_classes = 21
-
-    backbone = resnet101(weights=weights_backbone, replace_stride_with_dilation=[False, True, True])
-    model = _fcn_resnet(backbone, num_classes, aux_loss)
-
-    if weights is not None:
-        model.load_state_dict(weights.get_state_dict(progress=progress, check_hash=True))
-
-    return model
+    pass

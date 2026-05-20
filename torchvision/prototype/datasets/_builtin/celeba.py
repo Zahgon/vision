@@ -58,9 +58,6 @@ class CelebACSVParser(IterDataPipe[tuple[str, dict[str, str]]]):
 NAME = "celeba"
 
 
-@register_info(NAME)
-def _info() -> dict[str, Any]:
-    return dict()
 
 
 @register_dataset(NAME)
@@ -113,85 +110,8 @@ class CelebA(Dataset):
         )
         return [splits, images, identities, attributes, bounding_boxes, landmarks]
 
-    def _filter_split(self, data: tuple[str, dict[str, str]]) -> bool:
-        split_id = {
-            "train": "0",
-            "val": "1",
-            "test": "2",
-        }[self._split]
-        return data[1]["split_id"] == split_id
 
-    def _prepare_sample(
-        self,
-        data: tuple[
-            tuple[str, tuple[tuple[str, list[str]], tuple[str, BinaryIO]]],
-            tuple[
-                tuple[str, dict[str, str]],
-                tuple[str, dict[str, str]],
-                tuple[str, dict[str, str]],
-                tuple[str, dict[str, str]],
-            ],
-        ],
-    ) -> dict[str, Any]:
-        split_and_image_data, ann_data = data
-        _, (_, image_data) = split_and_image_data
-        path, buffer = image_data
 
-        image = EncodedImage.from_file(buffer)
-        (_, identity), (_, attributes), (_, bounding_boxes), (_, landmarks) = ann_data
-
-        return dict(
-            path=path,
-            image=image,
-            identity=Label(int(identity["identity"])),
-            attributes={attr: value == "1" for attr, value in attributes.items()},
-            bounding_boxes=BoundingBoxes(
-                [int(bounding_boxes[key]) for key in ("x_1", "y_1", "width", "height")],
-                format="xywh",
-                spatial_size=image.spatial_size,
-            ),
-            landmarks={
-                landmark: torch.tensor((int(landmarks[f"{landmark}_x"]), int(landmarks[f"{landmark}_y"])))
-                for landmark in {key[:-2] for key in landmarks.keys()}
-            },
-        )
-
-    def _datapipe(self, resource_dps: list[IterDataPipe]) -> IterDataPipe[dict[str, Any]]:
-        splits_dp, images_dp, identities_dp, attributes_dp, bounding_boxes_dp, landmarks_dp = resource_dps
-
-        splits_dp = CelebACSVParser(splits_dp, fieldnames=("image_id", "split_id"))
-        splits_dp = Filter(splits_dp, self._filter_split)
-        splits_dp = hint_shuffling(splits_dp)
-        splits_dp = hint_sharding(splits_dp)
-
-        anns_dp = Zipper(
-            *[
-                CelebACSVParser(dp, fieldnames=fieldnames)
-                for dp, fieldnames in (
-                    (identities_dp, ("image_id", "identity")),
-                    (attributes_dp, None),
-                    (bounding_boxes_dp, None),
-                    (landmarks_dp, None),
-                )
-            ]
-        )
-
-        dp = IterKeyZipper(
-            splits_dp,
-            images_dp,
-            key_fn=getitem(0),
-            ref_key_fn=path_accessor("name"),
-            buffer_size=INFINITE_BUFFER_SIZE,
-            keep_key=True,
-        )
-        dp = IterKeyZipper(
-            dp,
-            anns_dp,
-            key_fn=getitem(0),
-            ref_key_fn=getitem(0, 0),
-            buffer_size=INFINITE_BUFFER_SIZE,
-        )
-        return Mapper(dp, self._prepare_sample)
 
     def __len__(self) -> int:
         return {

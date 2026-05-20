@@ -25,11 +25,6 @@ class QuantizableInvertedResidual(InvertedResidual):
         super().__init__(*args, **kwargs)
         self.skip_add = nn.quantized.FloatFunctional()
 
-    def forward(self, x: Tensor) -> Tensor:
-        if self.use_res_connect:
-            return self.skip_add.add(x, self.conv(x))
-        else:
-            return self.conv(x)
 
     def fuse_model(self, is_qat: Optional[bool] = None) -> None:
         for idx in range(len(self.conv)):
@@ -49,11 +44,6 @@ class QuantizableMobileNetV2(MobileNetV2):
         self.quant = QuantStub()
         self.dequant = DeQuantStub()
 
-    def forward(self, x: Tensor) -> Tensor:
-        x = self.quant(x)
-        x = self._forward_impl(x)
-        x = self.dequant(x)
-        return x
 
     def fuse_model(self, is_qat: Optional[bool] = None) -> None:
         for m in self.modules():
@@ -137,20 +127,4 @@ def mobilenet_v2(
         :members:
         :noindex:
     """
-    weights = (MobileNet_V2_QuantizedWeights if quantize else MobileNet_V2_Weights).verify(weights)
-
-    if weights is not None:
-        _ovewrite_named_param(kwargs, "num_classes", len(weights.meta["categories"]))
-        if "backend" in weights.meta:
-            _ovewrite_named_param(kwargs, "backend", weights.meta["backend"])
-    backend = kwargs.pop("backend", "qnnpack")
-
-    model = QuantizableMobileNetV2(block=QuantizableInvertedResidual, **kwargs)
-    _replace_relu(model)
-    if quantize:
-        quantize_model(model, backend)
-
-    if weights is not None:
-        model.load_state_dict(weights.get_state_dict(progress=progress, check_hash=True))
-
-    return model
+    pass

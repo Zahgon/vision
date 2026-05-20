@@ -42,13 +42,6 @@ def erase_image(
     return image
 
 
-@_register_kernel_internal(erase, PIL.Image.Image)
-def _erase_image_pil(
-    image: PIL.Image.Image, i: int, j: int, h: int, w: int, v: torch.Tensor, inplace: bool = False
-) -> PIL.Image.Image:
-    t_img = pil_to_tensor(image)
-    output = erase_image(t_img, i=i, j=j, h=h, w=w, v=v, inplace=inplace)
-    return to_pil_image(output, mode=image.mode)
 
 
 @_register_kernel_internal(erase, tv_tensors.Video)
@@ -96,11 +89,3 @@ def jpeg_video(video: torch.Tensor, quality: int) -> torch.Tensor:
     return jpeg_image(video, quality=quality)
 
 
-@_register_kernel_internal(jpeg, PIL.Image.Image)
-def _jpeg_image_pil(image: PIL.Image.Image, quality: int) -> PIL.Image.Image:
-    raw_jpeg = io.BytesIO()
-    image.save(raw_jpeg, format="JPEG", quality=quality)
-
-    # we need to copy since PIL.Image.open() will return PIL.JpegImagePlugin.JpegImageFile
-    # which is a sub-class of PIL.Image.Image. this will fail check_transform() test.
-    return PIL.Image.open(raw_jpeg).copy()

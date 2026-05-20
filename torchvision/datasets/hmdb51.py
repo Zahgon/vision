@@ -112,31 +112,7 @@ class HMDB51(VisionDataset):
         self.video_clips = video_clips.subset(self.indices)
         self.transform = transform
 
-    @property
-    def metadata(self) -> dict[str, Any]:
-        return self.full_video_clips.metadata
 
-    def _select_fold(self, video_list: list[str], annotations_dir: str, fold: int, train: bool) -> list[int]:
-        target_tag = self.TRAIN_TAG if train else self.TEST_TAG
-        split_pattern_name = f"*test_split{fold}.txt"
-        split_pattern_path = os.path.join(annotations_dir, split_pattern_name)
-        annotation_paths = glob.glob(split_pattern_path)
-        selected_files = set()
-        for filepath in annotation_paths:
-            with open(filepath) as fid:
-                lines = fid.readlines()
-            for line in lines:
-                video_filename, tag_string = line.split()
-                tag = int(tag_string)
-                if tag == target_tag:
-                    selected_files.add(video_filename)
-
-        indices = []
-        for video_index, video_path in enumerate(video_list):
-            if os.path.basename(video_path) in selected_files:
-                indices.append(video_index)
-
-        return indices
 
     def __len__(self) -> int:
         return self.video_clips.num_clips()

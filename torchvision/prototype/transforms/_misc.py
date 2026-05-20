@@ -15,14 +15,8 @@ from torchvision.transforms.v2._utils import is_pure_tensor
 T = TypeVar("T")
 
 
-def _default_arg(value: T) -> T:
-    return value
 
 
-def _get_defaultdict(default: T) -> dict[Any, T]:
-    # This weird looking construct only exists, since `lambda`'s cannot be serialized by pickle.
-    # If it were possible, we could replace this with `defaultdict(lambda: default)`
-    return defaultdict(functools.partial(_default_arg, default))
 
 
 class PermuteDimensions(Transform):

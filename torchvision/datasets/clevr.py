@@ -89,5 +89,3 @@ class CLEVRClassification(VisionDataset):
 
         download_and_extract_archive(self._URL, str(self._base_folder), md5=self._MD5)
 
-    def extra_repr(self) -> str:
-        return f"split={self._split}"

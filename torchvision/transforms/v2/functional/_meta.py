@@ -234,12 +234,8 @@ def _xyxy_to_cxcywh(xyxy: torch.Tensor, inplace: bool) -> torch.Tensor:
     return xyxy
 
 
-def _xyxy_to_keypoints(bounding_boxes: torch.Tensor) -> torch.Tensor:
-    return bounding_boxes[:, [[0, 1], [2, 1], [2, 3], [0, 3]]]
 
 
-def _xyxyxyxy_to_keypoints(bounding_boxes: torch.Tensor) -> torch.Tensor:
-    return bounding_boxes[:, [[0, 1], [2, 3], [4, 5], [6, 7]]]
 
 
 def _cxcywhr_to_xywhr(cxcywhr: torch.Tensor, inplace: bool) -> torch.Tensor:

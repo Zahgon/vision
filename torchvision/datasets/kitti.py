@@ -108,31 +108,10 @@ class Kitti(VisionDataset):
             image, target = self.transforms(image, target)
         return image, target
 
-    def _parse_target(self, index: int) -> list:
-        target = []
-        with open(self.targets[index]) as inp:
-            content = csv.reader(inp, delimiter=" ")
-            for line in content:
-                target.append(
-                    {
-                        "type": line[0],
-                        "truncated": float(line[1]),
-                        "occluded": int(line[2]),
-                        "alpha": float(line[3]),
-                        "bbox": [float(x) for x in line[4:8]],
-                        "dimensions": [float(x) for x in line[8:11]],
-                        "location": [float(x) for x in line[11:14]],
-                        "rotation_y": float(line[14]),
-                    }
-                )
-        return target
 
     def __len__(self) -> int:
         return len(self.images)
 
-    @property
-    def _raw_folder(self) -> str:
-        return os.path.join(self.root, self.__class__.__name__, "raw")
 
     def _check_exists(self) -> bool:
         """Check if the data directory exists."""

@@ -202,21 +202,5 @@ class Cityscapes(VisionDataset):
     def __len__(self) -> int:
         return len(self.images)
 
-    def extra_repr(self) -> str:
-        lines = ["Split: {split}", "Mode: {mode}", "Type: {target_type}"]
-        return "\n".join(lines).format(**self.__dict__)
 
-    def _load_json(self, path: str) -> dict[str, Any]:
-        with open(path) as file:
-            data = json.load(file)
-        return data
 
-    def _get_target_suffix(self, mode: str, target_type: str) -> str:
-        if target_type == "instance":
-            return f"{mode}_instanceIds.png"
-        elif target_type == "semantic":
-            return f"{mode}_labelIds.png"
-        elif target_type == "color":
-            return f"{mode}_color.png"
-        else:
-            return f"{mode}_polygons.json"

@@ -32,28 +32,11 @@ __all__ = [
 ]
 
 
-def _patch_merging_pad(x: torch.Tensor) -> torch.Tensor:
-    H, W, _ = x.shape[-3:]
-    x = F.pad(x, (0, 0, 0, W % 2, 0, H % 2))
-    x0 = x[..., 0::2, 0::2, :]  # ... H/2 W/2 C
-    x1 = x[..., 1::2, 0::2, :]  # ... H/2 W/2 C
-    x2 = x[..., 0::2, 1::2, :]  # ... H/2 W/2 C
-    x3 = x[..., 1::2, 1::2, :]  # ... H/2 W/2 C
-    x = torch.cat([x0, x1, x2, x3], -1)  # ... H/2 W/2 4*C
-    return x
 
 
 torch.fx.wrap("_patch_merging_pad")
 
 
-def _get_relative_position_bias(
-    relative_position_bias_table: torch.Tensor, relative_position_index: torch.Tensor, window_size: list[int]
-) -> torch.Tensor:
-    N = window_size[0] * window_size[1]
-    relative_position_bias = relative_position_bias_table[relative_position_index]  # type: ignore[index]
-    relative_position_bias = relative_position_bias.view(N, N, -1)
-    relative_position_bias = relative_position_bias.permute(2, 0, 1).contiguous().unsqueeze(0)
-    return relative_position_bias
 
 
 torch.fx.wrap("_get_relative_position_bias")
@@ -80,10 +63,7 @@ class PatchMerging(nn.Module):
         Returns:
             Tensor with layout of [..., H/2, W/2, 2*C]
         """
-        x = _patch_merging_pad(x)
-        x = self.norm(x)
-        x = self.reduction(x)  # ... H/2 W/2 2*C
-        return x
+        pass
 
 
 class PatchMergingV2(nn.Module):
@@ -107,10 +87,7 @@ class PatchMergingV2(nn.Module):
         Returns:
             Tensor with layout of [..., H/2, W/2, 2*C]
         """
-        x = _patch_merging_pad(x)
-        x = self.reduction(x)  # ... H/2 W/2 2*C
-        x = self.norm(x)
-        return x
+        pass
 
 
 def shifted_window_attention(
@@ -148,84 +125,7 @@ def shifted_window_attention(
     Returns:
         Tensor[N, H, W, C]: The output tensor after shifted window attention.
     """
-    B, H, W, C = input.shape
-    # pad feature maps to multiples of window size
-    pad_r = (window_size[1] - W % window_size[1]) % window_size[1]
-    pad_b = (window_size[0] - H % window_size[0]) % window_size[0]
-    x = F.pad(input, (0, 0, 0, pad_r, 0, pad_b))
-    _, pad_H, pad_W, _ = x.shape
-
-    shift_size = shift_size.copy()
-    # If window size is larger than feature size, there is no need to shift window
-    if window_size[0] >= pad_H:
-        shift_size[0] = 0
-    if window_size[1] >= pad_W:
-        shift_size[1] = 0
-
-    # cyclic shift
-    if sum(shift_size) > 0:
-        x = torch.roll(x, shifts=(-shift_size[0], -shift_size[1]), dims=(1, 2))
-
-    # partition windows
-    num_windows = (pad_H // window_size[0]) * (pad_W // window_size[1])
-    x = x.view(B, pad_H // window_size[0], window_size[0], pad_W // window_size[1], window_size[1], C)
-    x = x.permute(0, 1, 3, 2, 4, 5).reshape(B * num_windows, window_size[0] * window_size[1], C)  # B*nW, Ws*Ws, C
-
-    # multi-head attention
-    if logit_scale is not None and qkv_bias is not None:
-        qkv_bias = qkv_bias.clone()
-        length = qkv_bias.numel() // 3
-        qkv_bias[length : 2 * length].zero_()
-    qkv = F.linear(x, qkv_weight, qkv_bias)
-    qkv = qkv.reshape(x.size(0), x.size(1), 3, num_heads, C // num_heads).permute(2, 0, 3, 1, 4)
-    q, k, v = qkv[0], qkv[1], qkv[2]
-    if logit_scale is not None:
-        # cosine attention
-        attn = F.normalize(q, dim=-1) @ F.normalize(k, dim=-1).transpose(-2, -1)
-        logit_scale = torch.clamp(logit_scale, max=math.log(100.0)).exp()
-        attn = attn * logit_scale
-    else:
-        q = q * (C // num_heads) ** -0.5
-        attn = q.matmul(k.transpose(-2, -1))
-    # add relative position bias
-    attn = attn + relative_position_bias
-
-    if sum(shift_size) > 0:
-        # generate attention mask
-        attn_mask = x.new_zeros((pad_H, pad_W))
-        h_slices = ((0, -window_size[0]), (-window_size[0], -shift_size[0]), (-shift_size[0], None))
-        w_slices = ((0, -window_size[1]), (-window_size[1], -shift_size[1]), (-shift_size[1], None))
-        count = 0
-        for h in h_slices:
-            for w in w_slices:
-                attn_mask[h[0] : h[1], w[0] : w[1]] = count
-                count += 1
-        attn_mask = attn_mask.view(pad_H // window_size[0], window_size[0], pad_W // window_size[1], window_size[1])
-        attn_mask = attn_mask.permute(0, 2, 1, 3).reshape(num_windows, window_size[0] * window_size[1])
-        attn_mask = attn_mask.unsqueeze(1) - attn_mask.unsqueeze(2)
-        attn_mask = attn_mask.masked_fill(attn_mask != 0, float(-100.0)).masked_fill(attn_mask == 0, float(0.0))
-        attn = attn.view(x.size(0) // num_windows, num_windows, num_heads, x.size(1), x.size(1))
-        attn = attn + attn_mask.unsqueeze(1).unsqueeze(0)
-        attn = attn.view(-1, num_heads, x.size(1), x.size(1))
-
-    attn = F.softmax(attn, dim=-1)
-    attn = F.dropout(attn, p=attention_dropout, training=training)
-
-    x = attn.matmul(v).transpose(1, 2).reshape(x.size(0), x.size(1), C)
-    x = F.linear(x, proj_weight, proj_bias)
-    x = F.dropout(x, p=dropout, training=training)
-
-    # reverse windows
-    x = x.view(B, pad_H // window_size[0], pad_W // window_size[1], window_size[0], window_size[1], C)
-    x = x.permute(0, 1, 3, 2, 4, 5).reshape(B, pad_H, pad_W, C)
-
-    # reverse cyclic shift
-    if sum(shift_size) > 0:
-        x = torch.roll(x, shifts=(shift_size[0], shift_size[1]), dims=(1, 2))
-
-    # unpad features
-    x = x[:, :H, :W, :].contiguous()
-    return x
+    pass
 
 
 torch.fx.wrap("shifted_window_attention")
@@ -262,31 +162,8 @@ class ShiftedWindowAttention(nn.Module):
         self.define_relative_position_bias_table()
         self.define_relative_position_index()
 
-    def define_relative_position_bias_table(self):
-        # define a parameter table of relative position bias
-        self.relative_position_bias_table = nn.Parameter(
-            torch.zeros((2 * self.window_size[0] - 1) * (2 * self.window_size[1] - 1), self.num_heads)
-        )  # 2*Wh-1 * 2*Ww-1, nH
-        nn.init.trunc_normal_(self.relative_position_bias_table, std=0.02)
 
-    def define_relative_position_index(self):
-        # get pair-wise relative position index for each token inside the window
-        coords_h = torch.arange(self.window_size[0])
-        coords_w = torch.arange(self.window_size[1])
-        coords = torch.stack(torch.meshgrid(coords_h, coords_w, indexing="ij"))  # 2, Wh, Ww
-        coords_flatten = torch.flatten(coords, 1)  # 2, Wh*Ww
-        relative_coords = coords_flatten[:, :, None] - coords_flatten[:, None, :]  # 2, Wh*Ww, Wh*Ww
-        relative_coords = relative_coords.permute(1, 2, 0).contiguous()  # Wh*Ww, Wh*Ww, 2
-        relative_coords[:, :, 0] += self.window_size[0] - 1  # shift to start from 0
-        relative_coords[:, :, 1] += self.window_size[1] - 1
-        relative_coords[:, :, 0] *= 2 * self.window_size[1] - 1
-        relative_position_index = relative_coords.sum(-1).flatten()  # Wh*Ww*Wh*Ww
-        self.register_buffer("relative_position_index", relative_position_index)
 
-    def get_relative_position_bias(self) -> torch.Tensor:
-        return _get_relative_position_bias(
-            self.relative_position_bias_table, self.relative_position_index, self.window_size  # type: ignore[arg-type]
-        )
 
     def forward(self, x: Tensor) -> Tensor:
         """
@@ -295,21 +172,7 @@ class ShiftedWindowAttention(nn.Module):
         Returns:
             Tensor with same layout as input, i.e. [B, H, W, C]
         """
-        relative_position_bias = self.get_relative_position_bias()
-        return shifted_window_attention(
-            x,
-            self.qkv.weight,
-            self.proj.weight,
-            relative_position_bias,
-            self.window_size,
-            self.num_heads,
-            shift_size=self.shift_size,
-            attention_dropout=self.attention_dropout,
-            dropout=self.dropout,
-            qkv_bias=self.qkv.bias,
-            proj_bias=self.proj.bias,
-            training=self.training,
-        )
+        pass
 
 
 class ShiftedWindowAttentionV2(ShiftedWindowAttention):
@@ -348,30 +211,7 @@ class ShiftedWindowAttentionV2(ShiftedWindowAttention):
             length = self.qkv.bias.numel() // 3
             self.qkv.bias[length : 2 * length].data.zero_()
 
-    def define_relative_position_bias_table(self):
-        # get relative_coords_table
-        relative_coords_h = torch.arange(-(self.window_size[0] - 1), self.window_size[0], dtype=torch.float32)
-        relative_coords_w = torch.arange(-(self.window_size[1] - 1), self.window_size[1], dtype=torch.float32)
-        relative_coords_table = torch.stack(torch.meshgrid([relative_coords_h, relative_coords_w], indexing="ij"))
-        relative_coords_table = relative_coords_table.permute(1, 2, 0).contiguous().unsqueeze(0)  # 1, 2*Wh-1, 2*Ww-1, 2
 
-        relative_coords_table[:, :, :, 0] /= self.window_size[0] - 1
-        relative_coords_table[:, :, :, 1] /= self.window_size[1] - 1
-
-        relative_coords_table *= 8  # normalize to -8, 8
-        relative_coords_table = (
-            torch.sign(relative_coords_table) * torch.log2(torch.abs(relative_coords_table) + 1.0) / 3.0
-        )
-        self.register_buffer("relative_coords_table", relative_coords_table)
-
-    def get_relative_position_bias(self) -> torch.Tensor:
-        relative_position_bias = _get_relative_position_bias(
-            self.cpb_mlp(self.relative_coords_table).view(-1, self.num_heads),
-            self.relative_position_index,  # type: ignore[arg-type]
-            self.window_size,
-        )
-        relative_position_bias = 16 * torch.sigmoid(relative_position_bias)
-        return relative_position_bias
 
     def forward(self, x: Tensor):
         """
@@ -380,22 +220,7 @@ class ShiftedWindowAttentionV2(ShiftedWindowAttention):
         Returns:
             Tensor with same layout as input, i.e. [B, H, W, C]
         """
-        relative_position_bias = self.get_relative_position_bias()
-        return shifted_window_attention(
-            x,
-            self.qkv.weight,
-            self.proj.weight,
-            relative_position_bias,
-            self.window_size,
-            self.num_heads,
-            shift_size=self.shift_size,
-            attention_dropout=self.attention_dropout,
-            dropout=self.dropout,
-            qkv_bias=self.qkv.bias,
-            proj_bias=self.proj.bias,
-            logit_scale=self.logit_scale,
-            training=self.training,
-        )
+        pass
 
 
 class SwinTransformerBlock(nn.Module):
@@ -449,10 +274,6 @@ class SwinTransformerBlock(nn.Module):
                 if m.bias is not None:
                     nn.init.normal_(m.bias, std=1e-6)
 
-    def forward(self, x: Tensor):
-        x = x + self.stochastic_depth(self.attn(self.norm1(x)))
-        x = x + self.stochastic_depth(self.mlp(self.norm2(x)))
-        return x
 
 
 class SwinTransformerBlockV2(SwinTransformerBlock):
@@ -497,12 +318,6 @@ class SwinTransformerBlockV2(SwinTransformerBlock):
             attn_layer=attn_layer,
         )
 
-    def forward(self, x: Tensor):
-        # Here is the difference, we apply norm after the attention in V2.
-        # In V1 we applied norm before the attention.
-        x = x + self.stochastic_depth(self.norm1(self.attn(x)))
-        x = x + self.stochastic_depth(self.norm2(self.mlp(x)))
-        return x
 
 
 class SwinTransformer(nn.Module):
@@ -604,44 +419,8 @@ class SwinTransformer(nn.Module):
                 if m.bias is not None:
                     nn.init.zeros_(m.bias)
 
-    def forward(self, x):
-        x = self.features(x)
-        x = self.norm(x)
-        x = self.permute(x)
-        x = self.avgpool(x)
-        x = self.flatten(x)
-        x = self.head(x)
-        return x
 
 
-def _swin_transformer(
-    patch_size: list[int],
-    embed_dim: int,
-    depths: list[int],
-    num_heads: list[int],
-    window_size: list[int],
-    stochastic_depth_prob: float,
-    weights: Optional[WeightsEnum],
-    progress: bool,
-    **kwargs: Any,
-) -> SwinTransformer:
-    if weights is not None:
-        _ovewrite_named_param(kwargs, "num_classes", len(weights.meta["categories"]))
-
-    model = SwinTransformer(
-        patch_size=patch_size,
-        embed_dim=embed_dim,
-        depths=depths,
-        num_heads=num_heads,
-        window_size=window_size,
-        stochastic_depth_prob=stochastic_depth_prob,
-        **kwargs,
-    )
-
-    if weights is not None:
-        model.load_state_dict(weights.get_state_dict(progress=progress, check_hash=True))
-
-    return model
 
 
 _COMMON_META = {
@@ -822,19 +601,7 @@ def swin_t(*, weights: Optional[Swin_T_Weights] = None, progress: bool = True, *
     .. autoclass:: torchvision.models.Swin_T_Weights
         :members:
     """
-    weights = Swin_T_Weights.verify(weights)
-
-    return _swin_transformer(
-        patch_size=[4, 4],
-        embed_dim=96,
-        depths=[2, 2, 6, 2],
-        num_heads=[3, 6, 12, 24],
-        window_size=[7, 7],
-        stochastic_depth_prob=0.2,
-        weights=weights,
-        progress=progress,
-        **kwargs,
-    )
+    pass
 
 
 @register_model()
@@ -860,19 +627,7 @@ def swin_s(*, weights: Optional[Swin_S_Weights] = None, progress: bool = True, *
     .. autoclass:: torchvision.models.Swin_S_Weights
         :members:
     """
-    weights = Swin_S_Weights.verify(weights)
-
-    return _swin_transformer(
-        patch_size=[4, 4],
-        embed_dim=96,
-        depths=[2, 2, 18, 2],
-        num_heads=[3, 6, 12, 24],
-        window_size=[7, 7],
-        stochastic_depth_prob=0.3,
-        weights=weights,
-        progress=progress,
-        **kwargs,
-    )
+    pass
 
 
 @register_model()
@@ -898,19 +653,7 @@ def swin_b(*, weights: Optional[Swin_B_Weights] = None, progress: bool = True, *
     .. autoclass:: torchvision.models.Swin_B_Weights
         :members:
     """
-    weights = Swin_B_Weights.verify(weights)
-
-    return _swin_transformer(
-        patch_size=[4, 4],
-        embed_dim=128,
-        depths=[2, 2, 18, 2],
-        num_heads=[4, 8, 16, 32],
-        window_size=[7, 7],
-        stochastic_depth_prob=0.5,
-        weights=weights,
-        progress=progress,
-        **kwargs,
-    )
+    pass
 
 
 @register_model()
@@ -936,21 +679,7 @@ def swin_v2_t(*, weights: Optional[Swin_V2_T_Weights] = None, progress: bool = T
     .. autoclass:: torchvision.models.Swin_V2_T_Weights
         :members:
     """
-    weights = Swin_V2_T_Weights.verify(weights)
-
-    return _swin_transformer(
-        patch_size=[4, 4],
-        embed_dim=96,
-        depths=[2, 2, 6, 2],
-        num_heads=[3, 6, 12, 24],
-        window_size=[8, 8],
-        stochastic_depth_prob=0.2,
-        weights=weights,
-        progress=progress,
-        block=SwinTransformerBlockV2,
-        downsample_layer=PatchMergingV2,
-        **kwargs,
-    )
+    pass
 
 
 @register_model()
@@ -976,21 +705,7 @@ def swin_v2_s(*, weights: Optional[Swin_V2_S_Weights] = None, progress: bool = T
     .. autoclass:: torchvision.models.Swin_V2_S_Weights
         :members:
     """
-    weights = Swin_V2_S_Weights.verify(weights)
-
-    return _swin_transformer(
-        patch_size=[4, 4],
-        embed_dim=96,
-        depths=[2, 2, 18, 2],
-        num_heads=[3, 6, 12, 24],
-        window_size=[8, 8],
-        stochastic_depth_prob=0.3,
-        weights=weights,
-        progress=progress,
-        block=SwinTransformerBlockV2,
-        downsample_layer=PatchMergingV2,
-        **kwargs,
-    )
+    pass
 
 
 @register_model()
@@ -1016,18 +731,4 @@ def swin_v2_b(*, weights: Optional[Swin_V2_B_Weights] = None, progress: bool = T
     .. autoclass:: torchvision.models.Swin_V2_B_Weights
         :members:
     """
-    weights = Swin_V2_B_Weights.verify(weights)
-
-    return _swin_transformer(
-        patch_size=[4, 4],
-        embed_dim=128,
-        depths=[2, 2, 18, 2],
-        num_heads=[4, 8, 16, 32],
-        window_size=[8, 8],
-        stochastic_depth_prob=0.5,
-        weights=weights,
-        progress=progress,
-        block=SwinTransformerBlockV2,
-        downsample_layer=PatchMergingV2,
-        **kwargs,
-    )
+    pass

@@ -19,14 +19,6 @@ def lazy_compile(**compile_kwargs):
     This avoids eagerly importing dynamo.
     """
 
-    def decorate_fn(fn):
-        @functools.wraps(fn)
-        def compile_hook(*args, **kwargs):
-            compiled_fn = torch.compile(fn, **compile_kwargs)
-            globals()[fn.__name__] = functools.wraps(fn)(compiled_fn)
-            return compiled_fn(*args, **kwargs)
-
-        return compile_hook
 
     return decorate_fn
 
@@ -279,8 +271,6 @@ class RoIAlign(nn.Module):
         self.sampling_ratio = sampling_ratio
         self.aligned = aligned
 
-    def forward(self, input: Tensor, rois: Union[Tensor, list[Tensor]]) -> Tensor:
-        return roi_align(input, rois, self.output_size, self.spatial_scale, self.sampling_ratio, self.aligned)
 
     def __repr__(self) -> str:
         s = (

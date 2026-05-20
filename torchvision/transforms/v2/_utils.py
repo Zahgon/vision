@@ -113,33 +113,7 @@ def _find_labels_default_heuristic(inputs: Any) -> torch.Tensor:
     match of the term 'label' anywhere inside the key, i.e. 'FooLaBeLBar'. If we can't find that either, the dictionary
     contains no "label-like" key.
     """
-
-    if isinstance(inputs, (tuple, list)):
-        inputs = inputs[1]
-
-    # MixUp, CutMix
-    if is_pure_tensor(inputs):
-        return inputs
-
-    if not isinstance(inputs, collections.abc.Mapping):
-        raise ValueError(
-            f"When using the default labels_getter, the input passed to forward must be a dictionary or a two-tuple "
-            f"whose second item is a dictionary or a tensor, but got {inputs} instead."
-        )
-
-    candidate_key = None
-    with suppress(StopIteration):
-        candidate_key = next(key for key in inputs.keys() if key.lower() == "labels")
-    if candidate_key is None:
-        with suppress(StopIteration):
-            candidate_key = next(key for key in inputs.keys() if "label" in key.lower())
-    if candidate_key is None:
-        raise ValueError(
-            "Could not infer where the labels are in the sample. Try passing a callable as the labels_getter parameter?"
-            "If there are no labels in the sample by design, pass labels_getter=None."
-        )
-
-    return inputs[candidate_key]
+    pass
 
 
 def _parse_labels_getter(labels_getter: str | Callable[[Any], Any] | None) -> Callable[[Any], Any]:

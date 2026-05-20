@@ -46,11 +46,6 @@ class RandomErasing(_RandomApplyTransform):
 
     _v1_transform_cls = _transforms.RandomErasing
 
-    def _extract_params_for_v1_transform(self) -> dict[str, Any]:
-        return dict(
-            super()._extract_params_for_v1_transform(),
-            value="random" if self.value is None else self.value,
-        )
 
     def __init__(
         self,
@@ -95,43 +90,6 @@ class RandomErasing(_RandomApplyTransform):
             )
         return super()._call_kernel(functional, inpt, *args, **kwargs)
 
-    def make_params(self, flat_inputs: list[Any]) -> dict[str, Any]:
-        img_c, img_h, img_w = query_chw(flat_inputs)
-
-        if self.value is not None and len(self.value) not in (1, img_c):
-            raise ValueError(
-                f"If value is a sequence, it should have either a single value or {img_c} (number of inpt channels)"
-            )
-
-        area = img_h * img_w
-
-        log_ratio = self._log_ratio
-        for _ in range(10):
-            erase_area = area * torch.empty(1).uniform_(self.scale[0], self.scale[1]).item()
-            aspect_ratio = torch.exp(
-                torch.empty(1).uniform_(
-                    log_ratio[0],  # type: ignore[arg-type]
-                    log_ratio[1],  # type: ignore[arg-type]
-                )
-            ).item()
-
-            h = int(round(math.sqrt(erase_area * aspect_ratio)))
-            w = int(round(math.sqrt(erase_area / aspect_ratio)))
-            if not (h < img_h and w < img_w):
-                continue
-
-            if self.value is None:
-                v = torch.empty([img_c, h, w], dtype=torch.float32).normal_()
-            else:
-                v = torch.tensor(self.value)[:, None, None]
-
-            i = torch.randint(0, img_h - h + 1, size=(1,)).item()
-            j = torch.randint(0, img_w - w + 1, size=(1,)).item()
-            break
-        else:
-            i, j, h, w, v = 0, 0, img_h, img_w, None
-
-        return dict(i=i, j=j, h=h, w=w, v=v)
 
     def transform(self, inpt: Any, params: dict[str, Any]) -> Any:
         if params["v"] is not None:
@@ -150,52 +108,6 @@ class _BaseMixUpCutMix(Transform):
 
         self._labels_getter = _parse_labels_getter(labels_getter)
 
-    def forward(self, *inputs):
-        inputs = inputs if len(inputs) > 1 else inputs[0]
-        flat_inputs, spec = tree_flatten(inputs)
-        needs_transform_list = self._needs_transform_list(flat_inputs)
-
-        if has_any(flat_inputs, PIL.Image.Image, tv_tensors.BoundingBoxes, tv_tensors.Mask, tv_tensors.KeyPoints):
-            raise ValueError(
-                f"{type(self).__name__}() does not support PIL images, bounding boxes, keypoints and masks."
-            )
-
-        labels = self._labels_getter(inputs)
-        if not isinstance(labels, torch.Tensor):
-            raise ValueError(f"The labels must be a tensor, but got {type(labels)} instead.")
-        if labels.ndim not in (1, 2):
-            raise ValueError(
-                f"labels should be index based with shape (batch_size,) "
-                f"or probability based with shape (batch_size, num_classes), "
-                f"but got a tensor of shape {labels.shape} instead."
-            )
-        if labels.ndim == 2 and self.num_classes is not None and labels.shape[-1] != self.num_classes:
-            raise ValueError(
-                f"When passing 2D labels, "
-                f"the number of elements in last dimension must match num_classes: "
-                f"{labels.shape[-1]} != {self.num_classes}. "
-                f"You can Leave num_classes to None."
-            )
-        if labels.ndim == 1 and self.num_classes is None:
-            raise ValueError("num_classes must be passed if the labels are index-based (1D)")
-
-        params = {
-            "labels": labels,
-            "batch_size": labels.shape[0],
-            **self.make_params(
-                [inpt for (inpt, needs_transform) in zip(flat_inputs, needs_transform_list) if needs_transform]
-            ),
-        }
-
-        # By default, the labels will be False inside needs_transform_list, since they are a torch.Tensor coming
-        # after an image or video. However, we need to handle them in _transform, so we make sure to set them to True
-        needs_transform_list[next(idx for idx, inpt in enumerate(flat_inputs) if inpt is labels)] = True
-        flat_outputs = [
-            self.transform(inpt, params) if needs_transform else inpt
-            for (inpt, needs_transform) in zip(flat_inputs, needs_transform_list)
-        ]
-
-        return tree_unflatten(flat_outputs, spec)
 
     def _check_image_or_video(self, inpt: torch.Tensor, *, batch_size: int):
         expected_num_dims = 5 if isinstance(inpt, tv_tensors.Video) else 4
@@ -244,8 +156,6 @@ class MixUp(_BaseMixUpCutMix):
             It can also be a callable that takes the same input as the transform, and returns the labels.
     """
 
-    def make_params(self, flat_inputs: list[Any]) -> dict[str, Any]:
-        return dict(lam=float(self._dist.sample(())))  # type: ignore[arg-type]
 
     def transform(self, inpt: Any, params: dict[str, Any]) -> Any:
         lam = params["lam"]
@@ -293,27 +203,6 @@ class CutMix(_BaseMixUpCutMix):
             It can also be a callable that takes the same input as the transform, and returns the labels.
     """
 
-    def make_params(self, flat_inputs: list[Any]) -> dict[str, Any]:
-        lam = float(self._dist.sample(()))  # type: ignore[arg-type]
-
-        H, W = query_size(flat_inputs)
-
-        r_x = torch.randint(W, size=(1,))
-        r_y = torch.randint(H, size=(1,))
-
-        r = 0.5 * math.sqrt(1.0 - lam)
-        r_w_half = int(r * W)
-        r_h_half = int(r * H)
-
-        x1 = int(torch.clamp(r_x - r_w_half, min=0))
-        y1 = int(torch.clamp(r_y - r_h_half, min=0))
-        x2 = int(torch.clamp(r_x + r_w_half, max=W))
-        y2 = int(torch.clamp(r_y + r_h_half, max=H))
-        box = (x1, y1, x2, y2)
-
-        lam_adjusted = float(1.0 - (x2 - x1) * (y2 - y1) / (W * H))
-
-        return dict(box=box, lam_adjusted=lam_adjusted)
 
     def transform(self, inpt: Any, params: dict[str, Any]) -> Any:
         if inpt is params["labels"]:
@@ -364,9 +253,6 @@ class JPEG(Transform):
 
         self.quality = quality
 
-    def make_params(self, flat_inputs: list[Any]) -> dict[str, Any]:
-        quality = torch.randint(self.quality[0], self.quality[1] + 1, ()).item()
-        return dict(quality=quality)
 
     def transform(self, inpt: Any, params: dict[str, Any]) -> Any:
         return self._call_kernel(F.jpeg, inpt, quality=params["quality"])

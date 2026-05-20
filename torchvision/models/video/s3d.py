@@ -79,14 +79,6 @@ class SepInceptionBlock3D(nn.Module):
             Conv3dNormActivation(in_planes, b3_out, kernel_size=1, stride=1, norm_layer=norm_layer),
         )
 
-    def forward(self, x):
-        x0 = self.branch0(x)
-        x1 = self.branch1(x)
-        x2 = self.branch2(x)
-        x3 = self.branch3(x)
-        out = torch.cat((x0, x1, x2, x3), 1)
-
-        return out
 
 
 class S3D(nn.Module):
@@ -143,12 +135,6 @@ class S3D(nn.Module):
             nn.Conv3d(1024, num_classes, kernel_size=1, stride=1, bias=True),
         )
 
-    def forward(self, x):
-        x = self.features(x)
-        x = self.avgpool(x)
-        x = self.classifier(x)
-        x = torch.mean(x, dim=(2, 3, 4))
-        return x
 
 
 class S3D_Weights(WeightsEnum):
@@ -206,14 +192,4 @@ def s3d(*, weights: Optional[S3D_Weights] = None, progress: bool = True, **kwarg
     .. autoclass:: torchvision.models.video.S3D_Weights
         :members:
     """
-    weights = S3D_Weights.verify(weights)
-
-    if weights is not None:
-        _ovewrite_named_param(kwargs, "num_classes", len(weights.meta["categories"]))
-
-    model = S3D(**kwargs)
-
-    if weights is not None:
-        model.load_state_dict(weights.get_state_dict(progress=progress, check_hash=True))
-
-    return model
+    pass

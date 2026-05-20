@@ -83,14 +83,7 @@ class FER2013(VisionDataset):
         pixels_key = " pixels" if use_icml_file else "pixels"
         usage_key = " Usage" if use_icml_file else "Usage"
 
-        def get_img(row):
-            return torch.tensor([int(idx) for idx in row[pixels_key].split()], dtype=torch.uint8).reshape(48, 48)
 
-        def get_label(row):
-            if use_fer_file or use_icml_file or self._split == "train":
-                return int(row["emotion"])
-            else:
-                return None
 
         with open(data_file, newline="") as file:
             rows = (row for row in csv.DictReader(file))
@@ -116,5 +109,3 @@ class FER2013(VisionDataset):
 
         return image, target
 
-    def extra_repr(self) -> str:
-        return f"split={self._split}"

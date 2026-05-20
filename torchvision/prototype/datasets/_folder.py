@@ -14,24 +14,8 @@ from torchvision.prototype.tv_tensors import Label
 __all__ = ["from_data_folder", "from_image_folder"]
 
 
-def _is_not_top_level_file(path: str, *, root: pathlib.Path) -> bool:
-    rel_path = pathlib.Path(path).relative_to(root)
-    return rel_path.is_dir() or rel_path.parent != pathlib.Path(".")
 
 
-def _prepare_sample(
-    data: tuple[str, BinaryIO],
-    *,
-    root: pathlib.Path,
-    categories: list[str],
-) -> dict[str, Any]:
-    path, buffer = data
-    category = pathlib.Path(path).relative_to(root).parts[0]
-    return dict(
-        path=path,
-        data=EncodedData.from_file(buffer),
-        label=Label.from_category(category, categories=categories),
-    )
 
 
 def from_data_folder(
@@ -51,9 +35,6 @@ def from_data_folder(
     return Mapper(dp, functools.partial(_prepare_sample, root=root, categories=categories)), categories
 
 
-def _data_to_image_key(sample: dict[str, Any]) -> dict[str, Any]:
-    sample["image"] = EncodedImage(sample.pop("data").data)
-    return sample
 
 
 def from_image_folder(

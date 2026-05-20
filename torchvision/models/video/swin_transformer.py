@@ -29,84 +29,21 @@ __all__ = [
 ]
 
 
-def _get_window_and_shift_size(
-    shift_size: list[int], size_dhw: list[int], window_size: list[int]
-) -> tuple[list[int], list[int]]:
-    for i in range(3):
-        if size_dhw[i] <= window_size[i]:
-            # In this case, window_size will adapt to the input size, and no need to shift
-            window_size[i] = size_dhw[i]
-            shift_size[i] = 0
-
-    return window_size, shift_size
 
 
 torch.fx.wrap("_get_window_and_shift_size")
 
 
-def _get_relative_position_bias(
-    relative_position_bias_table: torch.Tensor, relative_position_index: torch.Tensor, window_size: list[int]
-) -> Tensor:
-    window_vol = window_size[0] * window_size[1] * window_size[2]
-    # In 3d case we flatten the relative_position_bias
-    relative_position_bias = relative_position_bias_table[
-        relative_position_index[:window_vol, :window_vol].flatten()  # type: ignore[index]
-    ]
-    relative_position_bias = relative_position_bias.view(window_vol, window_vol, -1)
-    relative_position_bias = relative_position_bias.permute(2, 0, 1).contiguous().unsqueeze(0)
-    return relative_position_bias
 
 
 torch.fx.wrap("_get_relative_position_bias")
 
 
-def _compute_pad_size_3d(size_dhw: tuple[int, int, int], patch_size: tuple[int, int, int]) -> tuple[int, int, int]:
-    pad_size = [(patch_size[i] - size_dhw[i] % patch_size[i]) % patch_size[i] for i in range(3)]
-    return pad_size[0], pad_size[1], pad_size[2]
 
 
 torch.fx.wrap("_compute_pad_size_3d")
 
 
-def _compute_attention_mask_3d(
-    x: Tensor,
-    size_dhw: tuple[int, int, int],
-    window_size: tuple[int, int, int],
-    shift_size: tuple[int, int, int],
-) -> Tensor:
-    # generate attention mask
-    attn_mask = x.new_zeros(*size_dhw)
-    num_windows = (size_dhw[0] // window_size[0]) * (size_dhw[1] // window_size[1]) * (size_dhw[2] // window_size[2])
-    slices = [
-        (
-            (0, -window_size[i]),
-            (-window_size[i], -shift_size[i]),
-            (-shift_size[i], None),
-        )
-        for i in range(3)
-    ]
-    count = 0
-    for d in slices[0]:
-        for h in slices[1]:
-            for w in slices[2]:
-                attn_mask[d[0] : d[1], h[0] : h[1], w[0] : w[1]] = count
-                count += 1
-
-    # Partition window on attn_mask
-    attn_mask = attn_mask.view(
-        size_dhw[0] // window_size[0],
-        window_size[0],
-        size_dhw[1] // window_size[1],
-        window_size[1],
-        size_dhw[2] // window_size[2],
-        window_size[2],
-    )
-    attn_mask = attn_mask.permute(0, 2, 4, 1, 3, 5).reshape(
-        num_windows, window_size[0] * window_size[1] * window_size[2]
-    )
-    attn_mask = attn_mask.unsqueeze(1) - attn_mask.unsqueeze(2)
-    attn_mask = attn_mask.masked_fill(attn_mask != 0, float(-100.0)).masked_fill(attn_mask == 0, float(0.0))
-    return attn_mask
 
 
 torch.fx.wrap("_compute_attention_mask_3d")
@@ -145,83 +82,7 @@ def shifted_window_attention_3d(
     Returns:
         Tensor[B, T, H, W, C]: The output tensor after shifted window attention.
     """
-    b, t, h, w, c = input.shape
-    # pad feature maps to multiples of window size
-    pad_size = _compute_pad_size_3d((t, h, w), (window_size[0], window_size[1], window_size[2]))
-    x = F.pad(input, (0, 0, 0, pad_size[2], 0, pad_size[1], 0, pad_size[0]))
-    _, tp, hp, wp, _ = x.shape
-    padded_size = (tp, hp, wp)
-
-    # cyclic shift
-    if sum(shift_size) > 0:
-        x = torch.roll(x, shifts=(-shift_size[0], -shift_size[1], -shift_size[2]), dims=(1, 2, 3))
-
-    # partition windows
-    num_windows = (
-        (padded_size[0] // window_size[0]) * (padded_size[1] // window_size[1]) * (padded_size[2] // window_size[2])
-    )
-    x = x.view(
-        b,
-        padded_size[0] // window_size[0],
-        window_size[0],
-        padded_size[1] // window_size[1],
-        window_size[1],
-        padded_size[2] // window_size[2],
-        window_size[2],
-        c,
-    )
-    x = x.permute(0, 1, 3, 5, 2, 4, 6, 7).reshape(
-        b * num_windows, window_size[0] * window_size[1] * window_size[2], c
-    )  # B*nW, Wd*Wh*Ww, C
-
-    # multi-head attention
-    qkv = F.linear(x, qkv_weight, qkv_bias)
-    qkv = qkv.reshape(x.size(0), x.size(1), 3, num_heads, c // num_heads).permute(2, 0, 3, 1, 4)
-    q, k, v = qkv[0], qkv[1], qkv[2]
-    q = q * (c // num_heads) ** -0.5
-    attn = q.matmul(k.transpose(-2, -1))
-    # add relative position bias
-    attn = attn + relative_position_bias
-
-    if sum(shift_size) > 0:
-        # generate attention mask to handle shifted windows with varying size
-        attn_mask = _compute_attention_mask_3d(
-            x,
-            (padded_size[0], padded_size[1], padded_size[2]),
-            (window_size[0], window_size[1], window_size[2]),
-            (shift_size[0], shift_size[1], shift_size[2]),
-        )
-        attn = attn.view(x.size(0) // num_windows, num_windows, num_heads, x.size(1), x.size(1))
-        attn = attn + attn_mask.unsqueeze(1).unsqueeze(0)
-        attn = attn.view(-1, num_heads, x.size(1), x.size(1))
-
-    attn = F.softmax(attn, dim=-1)
-    attn = F.dropout(attn, p=attention_dropout, training=training)
-
-    x = attn.matmul(v).transpose(1, 2).reshape(x.size(0), x.size(1), c)
-    x = F.linear(x, proj_weight, proj_bias)
-    x = F.dropout(x, p=dropout, training=training)
-
-    # reverse windows
-    x = x.view(
-        b,
-        padded_size[0] // window_size[0],
-        padded_size[1] // window_size[1],
-        padded_size[2] // window_size[2],
-        window_size[0],
-        window_size[1],
-        window_size[2],
-        c,
-    )
-    x = x.permute(0, 1, 4, 2, 5, 3, 6, 7).reshape(b, tp, hp, wp, c)
-
-    # reverse cyclic shift
-    if sum(shift_size) > 0:
-        x = torch.roll(x, shifts=(shift_size[0], shift_size[1], shift_size[2]), dims=(1, 2, 3))
-
-    # unpad features
-    x = x[:, :t, :h, :w, :].contiguous()
-    return x
+    pass
 
 
 torch.fx.wrap("shifted_window_attention_3d")
@@ -259,61 +120,9 @@ class ShiftedWindowAttention3d(nn.Module):
         self.define_relative_position_bias_table()
         self.define_relative_position_index()
 
-    def define_relative_position_bias_table(self) -> None:
-        # define a parameter table of relative position bias
-        self.relative_position_bias_table = nn.Parameter(
-            torch.zeros(
-                (2 * self.window_size[0] - 1) * (2 * self.window_size[1] - 1) * (2 * self.window_size[2] - 1),
-                self.num_heads,
-            )
-        )  # 2*Wd-1 * 2*Wh-1 * 2*Ww-1, nH
-        nn.init.trunc_normal_(self.relative_position_bias_table, std=0.02)
 
-    def define_relative_position_index(self) -> None:
-        # get pair-wise relative position index for each token inside the window
-        coords_dhw = [torch.arange(self.window_size[i]) for i in range(3)]
-        coords = torch.stack(
-            torch.meshgrid(coords_dhw[0], coords_dhw[1], coords_dhw[2], indexing="ij")
-        )  # 3, Wd, Wh, Ww
-        coords_flatten = torch.flatten(coords, 1)  # 3, Wd*Wh*Ww
-        relative_coords = coords_flatten[:, :, None] - coords_flatten[:, None, :]  # 3, Wd*Wh*Ww, Wd*Wh*Ww
-        relative_coords = relative_coords.permute(1, 2, 0).contiguous()  # Wd*Wh*Ww, Wd*Wh*Ww, 3
-        relative_coords[:, :, 0] += self.window_size[0] - 1  # shift to start from 0
-        relative_coords[:, :, 1] += self.window_size[1] - 1
-        relative_coords[:, :, 2] += self.window_size[2] - 1
 
-        relative_coords[:, :, 0] *= (2 * self.window_size[1] - 1) * (2 * self.window_size[2] - 1)
-        relative_coords[:, :, 1] *= 2 * self.window_size[2] - 1
-        # We don't flatten the relative_position_index here in 3d case.
-        relative_position_index = relative_coords.sum(-1)  # Wd*Wh*Ww, Wd*Wh*Ww
-        self.register_buffer("relative_position_index", relative_position_index)
 
-    def get_relative_position_bias(self, window_size: list[int]) -> torch.Tensor:
-        return _get_relative_position_bias(self.relative_position_bias_table, self.relative_position_index, window_size)  # type: ignore
-
-    def forward(self, x: Tensor) -> Tensor:
-        _, t, h, w, _ = x.shape
-        size_dhw = [t, h, w]
-        window_size, shift_size = self.window_size.copy(), self.shift_size.copy()
-        # Handle case where window_size is larger than the input tensor
-        window_size, shift_size = _get_window_and_shift_size(shift_size, size_dhw, window_size)
-
-        relative_position_bias = self.get_relative_position_bias(window_size)
-
-        return shifted_window_attention_3d(
-            x,
-            self.qkv.weight,
-            self.proj.weight,
-            relative_position_bias,
-            window_size,
-            self.num_heads,
-            shift_size=shift_size,
-            attention_dropout=self.attention_dropout,
-            dropout=self.dropout,
-            qkv_bias=self.qkv.bias,
-            proj_bias=self.proj.bias,
-            training=self.training,
-        )
 
 
 # Modified from:
@@ -352,15 +161,7 @@ class PatchEmbed3d(nn.Module):
 
     def forward(self, x: Tensor) -> Tensor:
         """Forward function."""
-        # padding
-        _, _, t, h, w = x.size()
-        pad_size = _compute_pad_size_3d((t, h, w), self.tuple_patch_size)
-        x = F.pad(x, (0, pad_size[2], 0, pad_size[1], 0, pad_size[0]))
-        x = self.proj(x)  # B C T Wh Ww
-        x = x.permute(0, 2, 3, 4, 1)  # B T Wh Ww C
-        if self.norm is not None:
-            x = self.norm(x)
-        return x
+        pass
 
 
 class SwinTransformer3d(nn.Module):
@@ -459,47 +260,8 @@ class SwinTransformer3d(nn.Module):
                 if m.bias is not None:
                     nn.init.zeros_(m.bias)
 
-    def forward(self, x: Tensor) -> Tensor:
-        # x: B C T H W
-        x = self.patch_embed(x)  # B _T _H _W C
-        x = self.pos_drop(x)
-        x = self.features(x)  # B _T _H _W C
-        x = self.norm(x)
-        x = x.permute(0, 4, 1, 2, 3)  # B, C, _T, _H, _W
-        x = self.avgpool(x)
-        x = torch.flatten(x, 1)
-        x = self.head(x)
-        return x
 
 
-def _swin_transformer3d(
-    patch_size: list[int],
-    embed_dim: int,
-    depths: list[int],
-    num_heads: list[int],
-    window_size: list[int],
-    stochastic_depth_prob: float,
-    weights: Optional[WeightsEnum],
-    progress: bool,
-    **kwargs: Any,
-) -> SwinTransformer3d:
-    if weights is not None:
-        _ovewrite_named_param(kwargs, "num_classes", len(weights.meta["categories"]))
-
-    model = SwinTransformer3d(
-        patch_size=patch_size,
-        embed_dim=embed_dim,
-        depths=depths,
-        num_heads=num_heads,
-        window_size=window_size,
-        stochastic_depth_prob=stochastic_depth_prob,
-        **kwargs,
-    )
-
-    if weights is not None:
-        model.load_state_dict(weights.get_state_dict(progress=progress, check_hash=True))
-
-    return model
 
 
 _COMMON_META = {
@@ -652,19 +414,7 @@ def swin3d_t(*, weights: Optional[Swin3D_T_Weights] = None, progress: bool = Tru
     .. autoclass:: torchvision.models.video.Swin3D_T_Weights
         :members:
     """
-    weights = Swin3D_T_Weights.verify(weights)
-
-    return _swin_transformer3d(
-        patch_size=[2, 4, 4],
-        embed_dim=96,
-        depths=[2, 2, 6, 2],
-        num_heads=[3, 6, 12, 24],
-        window_size=[8, 7, 7],
-        stochastic_depth_prob=0.1,
-        weights=weights,
-        progress=progress,
-        **kwargs,
-    )
+    pass
 
 
 @register_model()
@@ -690,19 +440,7 @@ def swin3d_s(*, weights: Optional[Swin3D_S_Weights] = None, progress: bool = Tru
     .. autoclass:: torchvision.models.video.Swin3D_S_Weights
         :members:
     """
-    weights = Swin3D_S_Weights.verify(weights)
-
-    return _swin_transformer3d(
-        patch_size=[2, 4, 4],
-        embed_dim=96,
-        depths=[2, 2, 18, 2],
-        num_heads=[3, 6, 12, 24],
-        window_size=[8, 7, 7],
-        stochastic_depth_prob=0.1,
-        weights=weights,
-        progress=progress,
-        **kwargs,
-    )
+    pass
 
 
 @register_model()
@@ -728,16 +466,4 @@ def swin3d_b(*, weights: Optional[Swin3D_B_Weights] = None, progress: bool = Tru
     .. autoclass:: torchvision.models.video.Swin3D_B_Weights
         :members:
     """
-    weights = Swin3D_B_Weights.verify(weights)
-
-    return _swin_transformer3d(
-        patch_size=[2, 4, 4],
-        embed_dim=128,
-        depths=[2, 2, 18, 2],
-        num_heads=[4, 8, 16, 32],
-        window_size=[8, 7, 7],
-        stochastic_depth_prob=0.1,
-        weights=weights,
-        progress=progress,
-        **kwargs,
-    )
+    pass

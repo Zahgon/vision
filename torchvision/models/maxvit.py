@@ -23,32 +23,13 @@ __all__ = [
 ]
 
 
-def _get_conv_output_shape(input_size: tuple[int, int], kernel_size: int, stride: int, padding: int) -> tuple[int, int]:
-    return (
-        (input_size[0] - kernel_size + 2 * padding) // stride + 1,
-        (input_size[1] - kernel_size + 2 * padding) // stride + 1,
-    )
 
 
 def _make_block_input_shapes(input_size: tuple[int, int], n_blocks: int) -> list[tuple[int, int]]:
     """Util function to check that the input size is correct for a MaxVit configuration."""
-    shapes = []
-    block_input_shape = _get_conv_output_shape(input_size, 3, 2, 1)
-    for _ in range(n_blocks):
-        block_input_shape = _get_conv_output_shape(block_input_shape, 3, 2, 1)
-        shapes.append(block_input_shape)
-    return shapes
+    pass
 
 
-def _get_relative_position_index(height: int, width: int) -> torch.Tensor:
-    coords = torch.stack(torch.meshgrid([torch.arange(height), torch.arange(width)], indexing="ij"))
-    coords_flat = torch.flatten(coords, 1)
-    relative_coords = coords_flat[:, :, None] - coords_flat[:, None, :]
-    relative_coords = relative_coords.permute(1, 2, 0).contiguous()
-    relative_coords[:, :, 0] += height - 1
-    relative_coords[:, :, 1] += width - 1
-    relative_coords[:, :, 0] *= 2 * width - 1
-    return relative_coords.sum(-1)
 
 
 class MBConv(nn.Module):
@@ -133,9 +114,7 @@ class MBConv(nn.Module):
         Returns:
             Tensor: Output tensor with expected layout of [B, C, H / stride, W / stride].
         """
-        res = self.proj(x)
-        x = self.stochastic_depth(self.layers(x))
-        return res + x
+        pass
 
 
 class RelativePositionalMultiHeadAttention(nn.Module):
@@ -175,11 +154,6 @@ class RelativePositionalMultiHeadAttention(nn.Module):
         # initialize with truncated normal the bias
         torch.nn.init.trunc_normal_(self.relative_position_bias_table, std=0.02)
 
-    def get_relative_positional_bias(self) -> torch.Tensor:
-        bias_index = self.relative_position_index.view(-1)  # type: ignore
-        relative_bias = self.relative_position_bias_table[bias_index].view(self.max_seq_len, self.max_seq_len, -1)  # type: ignore
-        relative_bias = relative_bias.permute(2, 0, 1).contiguous()
-        return relative_bias.unsqueeze(0)
 
     def forward(self, x: Tensor) -> Tensor:
         """
@@ -188,27 +162,7 @@ class RelativePositionalMultiHeadAttention(nn.Module):
         Returns:
             Tensor: Output tensor with expected layout of [B, G, P, D].
         """
-        B, G, P, D = x.shape
-        H, DH = self.n_heads, self.head_dim
-
-        qkv = self.to_qkv(x)
-        q, k, v = torch.chunk(qkv, 3, dim=-1)
-
-        q = q.reshape(B, G, P, H, DH).permute(0, 1, 3, 2, 4)
-        k = k.reshape(B, G, P, H, DH).permute(0, 1, 3, 2, 4)
-        v = v.reshape(B, G, P, H, DH).permute(0, 1, 3, 2, 4)
-
-        k = k * self.scale_factor
-        dot_prod = torch.einsum("B G H I D, B G H J D -> B G H I J", q, k)
-        pos_bias = self.get_relative_positional_bias()
-
-        dot_prod = F.softmax(dot_prod + pos_bias, dim=-1)
-
-        out = torch.einsum("B G H I J, B G H J D -> B G H I D", dot_prod, v)
-        out = out.permute(0, 1, 3, 2, 4).reshape(B, G, P, D)
-
-        out = self.merge(out)
-        return out
+        pass
 
 
 class SwapAxes(nn.Module):
@@ -219,9 +173,6 @@ class SwapAxes(nn.Module):
         self.a = a
         self.b = b
 
-    def forward(self, x: torch.Tensor) -> torch.Tensor:
-        res = torch.swapaxes(x, self.a, self.b)
-        return res
 
 
 class WindowPartition(nn.Module):
@@ -240,14 +191,7 @@ class WindowPartition(nn.Module):
         Returns:
             Tensor: Output tensor with expected layout of [B, H/P, W/P, P*P, C].
         """
-        B, C, H, W = x.shape
-        P = p
-        # chunk up H and W dimensions
-        x = x.reshape(B, C, H // P, P, W // P, P)
-        x = x.permute(0, 2, 4, 3, 5, 1)
-        # colapse P * P dimension
-        x = x.reshape(B, (H // P) * (W // P), P * P, C)
-        return x
+        pass
 
 
 class WindowDepartition(nn.Module):
@@ -268,16 +212,7 @@ class WindowDepartition(nn.Module):
         Returns:
             Tensor: Output tensor with expected layout of [B, C, H, W].
         """
-        B, G, PP, C = x.shape
-        P = p
-        HP, WP = h_partitions, w_partitions
-        # split P * P dimension into 2 P tile dimensionsa
-        x = x.reshape(B, HP, WP, P, P, C)
-        # permute into B, C, HP, P, WP, P
-        x = x.permute(0, 5, 1, 3, 2, 4)
-        # reshape into B, C, H, W
-        x = x.reshape(B, C, HP * P, WP * P)
-        return x
+        pass
 
 
 class PartitionAttentionLayer(nn.Module):
@@ -363,25 +298,7 @@ class PartitionAttentionLayer(nn.Module):
         Returns:
             Tensor: Output tensor with expected layout of [B, C, H, W].
         """
-
-        # Undefined behavior if H or W are not divisible by p
-        # https://github.com/google-research/maxvit/blob/da76cf0d8a6ec668cc31b399c4126186da7da944/maxvit/models/maxvit.py#L766
-        gh, gw = self.grid_size[0] // self.p, self.grid_size[1] // self.p
-        torch._assert(
-            self.grid_size[0] % self.p == 0 and self.grid_size[1] % self.p == 0,
-            "Grid size must be divisible by partition size. Got grid size of {} and partition size of {}".format(
-                self.grid_size, self.p
-            ),
-        )
-
-        x = self.partition_op(x, self.p)
-        x = self.partition_swap(x)
-        x = x + self.stochastic_dropout(self.attn_layer(x))
-        x = x + self.stochastic_dropout(self.mlp_layer(x))
-        x = self.departition_swap(x)
-        x = self.departition_op(x, self.p, gh, gw)
-
-        return x
+        pass
 
 
 class MaxVitLayer(nn.Module):
@@ -477,8 +394,7 @@ class MaxVitLayer(nn.Module):
         Returns:
             Tensor: Output tensor of shape (B, C, H, W).
         """
-        x = self.layers(x)
-        return x
+        pass
 
 
 class MaxVitBlock(nn.Module):
@@ -561,9 +477,7 @@ class MaxVitBlock(nn.Module):
         Returns:
             Tensor: Output tensor of shape (B, C, H, W).
         """
-        for layer in self.layers:
-            x = layer(x)
-        return x
+        pass
 
 
 class MaxVit(nn.Module):
@@ -705,68 +619,9 @@ class MaxVit(nn.Module):
 
         self._init_weights()
 
-    def forward(self, x: Tensor) -> Tensor:
-        x = self.stem(x)
-        for block in self.blocks:
-            x = block(x)
-        x = self.classifier(x)
-        return x
-
-    def _init_weights(self):
-        for m in self.modules():
-            if isinstance(m, nn.Conv2d):
-                nn.init.normal_(m.weight, std=0.02)
-                if m.bias is not None:
-                    nn.init.zeros_(m.bias)
-            elif isinstance(m, nn.BatchNorm2d):
-                nn.init.constant_(m.weight, 1)
-                nn.init.constant_(m.bias, 0)
-            elif isinstance(m, nn.Linear):
-                nn.init.normal_(m.weight, std=0.02)
-                if m.bias is not None:
-                    nn.init.zeros_(m.bias)
 
 
-def _maxvit(
-    # stem parameters
-    stem_channels: int,
-    # block parameters
-    block_channels: list[int],
-    block_layers: list[int],
-    stochastic_depth_prob: float,
-    # partitioning parameters
-    partition_size: int,
-    # transformer parameters
-    head_dim: int,
-    # Weights API
-    weights: Optional[WeightsEnum] = None,
-    progress: bool = False,
-    # kwargs,
-    **kwargs: Any,
-) -> MaxVit:
 
-    if weights is not None:
-        _ovewrite_named_param(kwargs, "num_classes", len(weights.meta["categories"]))
-        assert weights.meta["min_size"][0] == weights.meta["min_size"][1]
-        _ovewrite_named_param(kwargs, "input_size", weights.meta["min_size"])
-
-    input_size = kwargs.pop("input_size", (224, 224))
-
-    model = MaxVit(
-        stem_channels=stem_channels,
-        block_channels=block_channels,
-        block_layers=block_layers,
-        stochastic_depth_prob=stochastic_depth_prob,
-        head_dim=head_dim,
-        partition_size=partition_size,
-        input_size=input_size,
-        **kwargs,
-    )
-
-    if weights is not None:
-        model.load_state_dict(weights.get_state_dict(progress=progress, check_hash=True))
-
-    return model
 
 
 class MaxVit_T_Weights(WeightsEnum):
@@ -819,16 +674,4 @@ def maxvit_t(*, weights: Optional[MaxVit_T_Weights] = None, progress: bool = Tru
     .. autoclass:: torchvision.models.MaxVit_T_Weights
         :members:
     """
-    weights = MaxVit_T_Weights.verify(weights)
-
-    return _maxvit(
-        stem_channels=64,
-        block_channels=[64, 128, 256, 512],
-        block_layers=[2, 2, 5, 2],
-        head_dim=32,
-        stochastic_depth_prob=0.2,
-        partition_size=7,
-        weights=weights,
-        progress=progress,
-        **kwargs,
-    )
+    pass

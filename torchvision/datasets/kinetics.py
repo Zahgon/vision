@@ -15,8 +15,6 @@ from .video_utils import VideoClips
 from .vision import VisionDataset
 
 
-def _dl_wrap(tarpath: Union[str, Path], videopath: Union[str, Path], line: str) -> None:
-    download_and_extract_archive(line, tarpath, videopath)
 
 
 class Kinetics(VisionDataset):
@@ -155,8 +153,7 @@ class Kinetics(VisionDataset):
 
     def download_and_process_videos(self) -> None:
         """Downloads all the videos to the _root_ folder in the expected format."""
-        self._download_videos()
-        self._make_ds_structure()
+        pass
 
     def _download_videos(self) -> None:
         """download tarballs containing the video to "tars" folder and extract them into the _split_ folder where
@@ -165,25 +162,7 @@ class Kinetics(VisionDataset):
         Raises:
             RuntimeError: if download folder exists, break to prevent downloading entire dataset again.
         """
-        if path.exists(self.split_folder):
-            return
-        tar_path = path.join(self.root, "tars")
-        file_list_path = path.join(self.root, "files")
-
-        split_url = self._TAR_URLS[self.num_classes].format(split=self.split)
-        split_url_filepath = path.join(file_list_path, path.basename(split_url))
-        if not check_integrity(split_url_filepath):
-            download_url(split_url, file_list_path)
-        with open(split_url_filepath) as file:
-            list_video_urls = [urllib.parse.quote(line, safe="/,:") for line in file.read().splitlines()]
-
-        if self.num_download_workers == 1:
-            for line in list_video_urls:
-                download_and_extract_archive(line, tar_path, self.split_folder)
-        else:
-            part = partial(_dl_wrap, tar_path, self.split_folder)
-            poolproc = Pool(self.num_download_workers)
-            poolproc.map(part, list_video_urls)
+        pass
 
     def _make_ds_structure(self) -> None:
         """move videos from
@@ -197,32 +176,8 @@ class Kinetics(VisionDataset):
             │   ├── clip1.avi
 
         """
-        annotation_path = path.join(self.root, "annotations")
-        if not check_integrity(path.join(annotation_path, f"{self.split}.csv")):
-            download_url(self._ANNOTATION_URLS[self.num_classes].format(split=self.split), annotation_path)
-        annotations = path.join(annotation_path, f"{self.split}.csv")
+        pass
 
-        file_fmtstr = "{ytid}_{start:06}_{end:06}.mp4"
-        with open(annotations) as csvfile:
-            reader = csv.DictReader(csvfile)
-            for row in reader:
-                f = file_fmtstr.format(
-                    ytid=row["youtube_id"],
-                    start=int(row["time_start"]),
-                    end=int(row["time_end"]),
-                )
-                label = row["label"].replace(" ", "_").replace("'", "").replace("(", "").replace(")", "")
-                os.makedirs(path.join(self.split_folder, label), exist_ok=True)
-                downloaded_file = path.join(self.split_folder, f)
-                if path.isfile(downloaded_file):
-                    os.replace(
-                        downloaded_file,
-                        path.join(self.split_folder, label, f),
-                    )
-
-    @property
-    def metadata(self) -> dict[str, Any]:
-        return self.video_clips.metadata
 
     def __len__(self) -> int:
         return self.video_clips.num_clips()

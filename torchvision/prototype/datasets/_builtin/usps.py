@@ -13,9 +13,6 @@ from .._api import register_dataset, register_info
 NAME = "usps"
 
 
-@register_info(NAME)
-def _info() -> dict[str, Any]:
-    return dict(categories=[str(c) for c in range(10)])
 
 
 @register_dataset(NAME)
@@ -50,21 +47,7 @@ class USPS(Dataset):
     def _resources(self) -> list[OnlineResource]:
         return [USPS._RESOURCES[self._split]]
 
-    def _prepare_sample(self, line: str) -> dict[str, Any]:
-        label, *values = line.strip().split(" ")
-        values = [float(value.split(":")[1]) for value in values]
-        pixels = torch.tensor(values).add_(1).div_(2)
-        return dict(
-            image=Image(pixels.reshape(16, 16)),
-            label=Label(int(label) - 1, categories=self._categories),
-        )
 
-    def _datapipe(self, resource_dps: list[IterDataPipe]) -> IterDataPipe[dict[str, Any]]:
-        dp = Decompressor(resource_dps[0])
-        dp = LineReader(dp, decode=True, return_path=False)
-        dp = hint_shuffling(dp)
-        dp = hint_sharding(dp)
-        return Mapper(dp, self._prepare_sample)
 
     def __len__(self) -> int:
         return 7_291 if self._split == "train" else 2_007

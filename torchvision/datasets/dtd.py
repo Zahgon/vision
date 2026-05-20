@@ -93,8 +93,6 @@ class DTD(VisionDataset):
 
         return image, label
 
-    def extra_repr(self) -> str:
-        return f"split={self._split}, partition={self._partition}"
 
     def _check_exists(self) -> bool:
         return os.path.exists(self._data_folder) and os.path.isdir(self._data_folder)

@@ -61,25 +61,9 @@ class MNIST(VisionDataset):
         "9 - nine",
     ]
 
-    @property
-    def train_labels(self):
-        warnings.warn("train_labels has been renamed targets")
-        return self.targets
 
-    @property
-    def test_labels(self):
-        warnings.warn("test_labels has been renamed targets")
-        return self.targets
 
-    @property
-    def train_data(self):
-        warnings.warn("train_data has been renamed data")
-        return self.data
 
-    @property
-    def test_data(self):
-        warnings.warn("test_data has been renamed data")
-        return self.data
 
     def __init__(
         self,
@@ -104,29 +88,8 @@ class MNIST(VisionDataset):
 
         self.data, self.targets = self._load_data()
 
-    def _check_legacy_exist(self):
-        processed_folder_exists = os.path.exists(self.processed_folder)
-        if not processed_folder_exists:
-            return False
 
-        return all(
-            check_integrity(os.path.join(self.processed_folder, file)) for file in (self.training_file, self.test_file)
-        )
 
-    def _load_legacy_data(self):
-        # This is for BC only. We no longer cache the data in a custom binary, but simply read from the raw data
-        # directly.
-        data_file = self.training_file if self.train else self.test_file
-        return torch.load(os.path.join(self.processed_folder, data_file), weights_only=True)
-
-    def _load_data(self):
-        image_file = f"{'train' if self.train else 't10k'}-images-idx3-ubyte"
-        data = read_image_file(os.path.join(self.raw_folder, image_file))
-
-        label_file = f"{'train' if self.train else 't10k'}-labels-idx1-ubyte"
-        targets = read_label_file(os.path.join(self.raw_folder, label_file))
-
-        return data, targets
 
     def __getitem__(self, index: int) -> tuple[Any, Any]:
         """
@@ -153,17 +116,8 @@ class MNIST(VisionDataset):
     def __len__(self) -> int:
         return len(self.data)
 
-    @property
-    def raw_folder(self) -> str:
-        return os.path.join(self.root, self.__class__.__name__, "raw")
 
-    @property
-    def processed_folder(self) -> str:
-        return os.path.join(self.root, self.__class__.__name__, "processed")
 
-    @property
-    def class_to_idx(self) -> dict[str, int]:
-        return {_class: i for i, _class in enumerate(self.classes)}
 
     def _check_exists(self) -> bool:
         return all(
@@ -196,9 +150,6 @@ class MNIST(VisionDataset):
                     s += f"Tried {mirror}, got:\n{str(err)}\n"
                 raise RuntimeError(s)
 
-    def extra_repr(self) -> str:
-        split = "Train" if self.train is True else "Test"
-        return f"Split: {split}"
 
 
 class FashionMNIST(MNIST):
@@ -299,28 +250,11 @@ class EMNIST(MNIST):
         super().__init__(root, **kwargs)
         self.classes = self.classes_split_dict[self.split]
 
-    @staticmethod
-    def _training_file(split) -> str:
-        return f"training_{split}.pt"
 
-    @staticmethod
-    def _test_file(split) -> str:
-        return f"test_{split}.pt"
 
-    @property
-    def _file_prefix(self) -> str:
-        return f"emnist-{self.split}-{'train' if self.train else 'test'}"
 
-    @property
-    def images_file(self) -> str:
-        return os.path.join(self.raw_folder, f"{self._file_prefix}-images-idx3-ubyte")
 
-    @property
-    def labels_file(self) -> str:
-        return os.path.join(self.raw_folder, f"{self._file_prefix}-labels-idx1-ubyte")
 
-    def _load_data(self):
-        return read_image_file(self.images_file), read_label_file(self.labels_file)
 
     def _check_exists(self) -> bool:
         return all(check_integrity(file) for file in (self.images_file, self.labels_file))
@@ -429,38 +363,11 @@ class QMNIST(MNIST):
         self.test_file = self.data_file
         super().__init__(root, train, **kwargs)
 
-    @property
-    def images_file(self) -> str:
-        (url, _), _ = self.resources[self.subsets[self.what]]
-        return os.path.join(self.raw_folder, os.path.splitext(os.path.basename(url))[0])
 
-    @property
-    def labels_file(self) -> str:
-        _, (url, _) = self.resources[self.subsets[self.what]]
-        return os.path.join(self.raw_folder, os.path.splitext(os.path.basename(url))[0])
 
     def _check_exists(self) -> bool:
         return all(check_integrity(file) for file in (self.images_file, self.labels_file))
 
-    def _load_data(self):
-        data = read_sn3_pascalvincent_tensor(self.images_file)
-        if data.dtype != torch.uint8:
-            raise TypeError(f"data should be of dtype torch.uint8 instead of {data.dtype}")
-        if data.ndimension() != 3:
-            raise ValueError("data should have 3 dimensions instead of {data.ndimension()}")
-
-        targets = read_sn3_pascalvincent_tensor(self.labels_file).long()
-        if targets.ndimension() != 2:
-            raise ValueError(f"targets should have 2 dimensions instead of {targets.ndimension()}")
-
-        if self.what == "test10k":
-            data = data[0:10000, :, :].clone()
-            targets = targets[0:10000, :].clone()
-        elif self.what == "test50k":
-            data = data[10000:, :, :].clone()
-            targets = targets[10000:, :].clone()
-
-        return data, targets
 
     def download(self) -> None:
         """Download the QMNIST data if it doesn't exist already.
@@ -487,8 +394,6 @@ class QMNIST(MNIST):
             target = self.target_transform(target)
         return img, target
 
-    def extra_repr(self) -> str:
-        return f"Split: {self.what}"
 
 
 def get_int(b: bytes) -> int:
@@ -542,13 +447,6 @@ def read_sn3_pascalvincent_tensor(path: str, strict: bool = True) -> torch.Tenso
     return parsed.view(*s)
 
 
-def read_label_file(path: str) -> torch.Tensor:
-    x = read_sn3_pascalvincent_tensor(path, strict=False)
-    if x.dtype != torch.uint8:
-        raise TypeError(f"x should be of dtype torch.uint8 instead of {x.dtype}")
-    if x.ndimension() != 1:
-        raise ValueError(f"x should have 1 dimension instead of {x.ndimension()}")
-    return x.long()
 
 
 def read_image_file(path: str) -> torch.Tensor:

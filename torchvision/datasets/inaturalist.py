@@ -117,62 +117,11 @@ class INaturalist(VisionDataset):
 
     def _init_2021(self) -> None:
         """Initialize based on 2021 layout"""
-
-        self.all_categories = sorted(os.listdir(self.root))
-
-        # map: category type -> name of category -> index
-        self.categories_index = {k: {} for k in CATEGORIES_2021}
-
-        for dir_index, dir_name in enumerate(self.all_categories):
-            pieces = dir_name.split("_")
-            if len(pieces) != 8:
-                raise RuntimeError(f"Unexpected category name {dir_name}, wrong number of pieces")
-            if pieces[0] != f"{dir_index:05d}":
-                raise RuntimeError(f"Unexpected category id {pieces[0]}, expecting {dir_index:05d}")
-            cat_map = {}
-            for cat, name in zip(CATEGORIES_2021, pieces[1:7]):
-                if name in self.categories_index[cat]:
-                    cat_id = self.categories_index[cat][name]
-                else:
-                    cat_id = len(self.categories_index[cat])
-                    self.categories_index[cat][name] = cat_id
-                cat_map[cat] = cat_id
-            self.categories_map.append(cat_map)
+        pass
 
     def _init_pre2021(self) -> None:
         """Initialize based on 2017-2019 layout"""
-
-        # map: category type -> name of category -> index
-        self.categories_index = {"super": {}}
-
-        cat_index = 0
-        super_categories = sorted(os.listdir(self.root))
-        for sindex, scat in enumerate(super_categories):
-            self.categories_index["super"][scat] = sindex
-            subcategories = sorted(os.listdir(os.path.join(self.root, scat)))
-            for subcat in subcategories:
-                if self.version == "2017":
-                    # this version does not use ids as directory names
-                    subcat_i = cat_index
-                    cat_index += 1
-                else:
-                    try:
-                        subcat_i = int(subcat)
-                    except ValueError:
-                        raise RuntimeError(f"Unexpected non-numeric dir name: {subcat}")
-                if subcat_i >= len(self.categories_map):
-                    old_len = len(self.categories_map)
-                    self.categories_map.extend([{}] * (subcat_i - old_len + 1))
-                    self.all_categories.extend([""] * (subcat_i - old_len + 1))
-                if self.categories_map[subcat_i]:
-                    raise RuntimeError(f"Duplicate category {subcat}")
-                self.categories_map[subcat_i] = {"super": sindex}
-                self.all_categories[subcat_i] = os.path.join(scat, subcat)
-
-        # validate the dictionary
-        for cindex, c in enumerate(self.categories_map):
-            if not c:
-                raise RuntimeError(f"Missing category {cindex}")
+        pass
 
     def __getitem__(self, index: int) -> tuple[Any, Any]:
         """
@@ -215,16 +164,7 @@ class INaturalist(VisionDataset):
         Returns:
             the name of the category
         """
-        if category_type == "full":
-            return self.all_categories[category_id]
-        else:
-            if category_type not in self.categories_index:
-                raise ValueError(f"Invalid category type '{category_type}'")
-            else:
-                for name, id in self.categories_index[category_type].items():
-                    if id == category_id:
-                        return name
-                raise ValueError(f"Invalid category id {category_id} for {category_type}")
+        pass
 
     def _check_exists(self) -> bool:
         return os.path.exists(self.root) and len(os.listdir(self.root)) > 0

@@ -44,24 +44,9 @@ class _DenseLayer(nn.Module):
         self.drop_rate = float(drop_rate)
         self.memory_efficient = memory_efficient
 
-    def bn_function(self, inputs: list[Tensor]) -> Tensor:
-        concated_features = torch.cat(inputs, 1)
-        bottleneck_output = self.conv1(self.relu1(self.norm1(concated_features)))  # noqa: T484
-        return bottleneck_output
 
     # todo: rewrite when torchscript supports any
-    def any_requires_grad(self, input: list[Tensor]) -> bool:
-        for tensor in input:
-            if tensor.requires_grad:
-                return True
-        return False
 
-    @torch.jit.unused  # noqa: T484
-    def call_checkpoint_bottleneck(self, input: list[Tensor]) -> Tensor:
-        def closure(*inputs):
-            return self.bn_function(inputs)
-
-        return cp.checkpoint(closure, *input, use_reentrant=False)
 
     @torch.jit._overload_method  # noqa: F811
     def forward(self, input: list[Tensor]) -> Tensor:  # noqa: F811
@@ -73,24 +58,6 @@ class _DenseLayer(nn.Module):
 
     # torchscript does not yet support *args, so we overload method
     # allowing it to take either a List[Tensor] or single Tensor
-    def forward(self, input: Tensor) -> Tensor:  # noqa: F811
-        if isinstance(input, Tensor):
-            prev_features = [input]
-        else:
-            prev_features = input
-
-        if self.memory_efficient and self.any_requires_grad(prev_features):
-            if torch.jit.is_scripting():
-                raise Exception("Memory Efficient not supported in JIT")
-
-            bottleneck_output = self.call_checkpoint_bottleneck(prev_features)
-        else:
-            bottleneck_output = self.bn_function(prev_features)
-
-        new_features = self.conv2(self.relu2(self.norm2(bottleneck_output)))
-        if self.drop_rate > 0:
-            new_features = F.dropout(new_features, p=self.drop_rate, training=self.training)
-        return new_features
 
 
 class _DenseBlock(nn.ModuleDict):
@@ -116,12 +83,6 @@ class _DenseBlock(nn.ModuleDict):
             )
             self.add_module("denselayer%d" % (i + 1), layer)
 
-    def forward(self, init_features: Tensor) -> Tensor:
-        features = [init_features]
-        for name, layer in self.items():
-            new_features = layer(features)
-            features.append(new_features)
-        return torch.cat(features, 1)
 
 
 class _Transition(nn.Sequential):
@@ -209,51 +170,10 @@ class DenseNet(nn.Module):
             elif isinstance(m, nn.Linear):
                 nn.init.constant_(m.bias, 0)
 
-    def forward(self, x: Tensor) -> Tensor:
-        features = self.features(x)
-        out = F.relu(features, inplace=True)
-        out = F.adaptive_avg_pool2d(out, (1, 1))
-        out = torch.flatten(out, 1)
-        out = self.classifier(out)
-        return out
 
 
-def _load_state_dict(model: nn.Module, weights: WeightsEnum, progress: bool) -> None:
-    # '.'s are no longer allowed in module names, but previous _DenseLayer
-    # has keys 'norm.1', 'relu.1', 'conv.1', 'norm.2', 'relu.2', 'conv.2'.
-    # They are also in the checkpoints in model_urls. This pattern is used
-    # to find such keys.
-    pattern = re.compile(
-        r"^(.*denselayer\d+\.(?:norm|relu|conv))\.((?:[12])\.(?:weight|bias|running_mean|running_var))$"
-    )
-
-    state_dict = weights.get_state_dict(progress=progress, check_hash=True)
-    for key in list(state_dict.keys()):
-        res = pattern.match(key)
-        if res:
-            new_key = res.group(1) + res.group(2)
-            state_dict[new_key] = state_dict[key]
-            del state_dict[key]
-    model.load_state_dict(state_dict)
 
 
-def _densenet(
-    growth_rate: int,
-    block_config: tuple[int, int, int, int],
-    num_init_features: int,
-    weights: Optional[WeightsEnum],
-    progress: bool,
-    **kwargs: Any,
-) -> DenseNet:
-    if weights is not None:
-        _ovewrite_named_param(kwargs, "num_classes", len(weights.meta["categories"]))
-
-    model = DenseNet(growth_rate, block_config, num_init_features, **kwargs)
-
-    if weights is not None:
-        _load_state_dict(model=model, weights=weights, progress=progress)
-
-    return model
 
 
 _COMMON_META = {
@@ -365,9 +285,7 @@ def densenet121(*, weights: Optional[DenseNet121_Weights] = None, progress: bool
     .. autoclass:: torchvision.models.DenseNet121_Weights
         :members:
     """
-    weights = DenseNet121_Weights.verify(weights)
-
-    return _densenet(32, (6, 12, 24, 16), 64, weights, progress, **kwargs)
+    pass
 
 
 @register_model()
@@ -391,9 +309,7 @@ def densenet161(*, weights: Optional[DenseNet161_Weights] = None, progress: bool
     .. autoclass:: torchvision.models.DenseNet161_Weights
         :members:
     """
-    weights = DenseNet161_Weights.verify(weights)
-
-    return _densenet(48, (6, 12, 36, 24), 96, weights, progress, **kwargs)
+    pass
 
 
 @register_model()
@@ -417,9 +333,7 @@ def densenet169(*, weights: Optional[DenseNet169_Weights] = None, progress: bool
     .. autoclass:: torchvision.models.DenseNet169_Weights
         :members:
     """
-    weights = DenseNet169_Weights.verify(weights)
-
-    return _densenet(32, (6, 12, 32, 32), 64, weights, progress, **kwargs)
+    pass
 
 
 @register_model()
@@ -443,6 +357,4 @@ def densenet201(*, weights: Optional[DenseNet201_Weights] = None, progress: bool
     .. autoclass:: torchvision.models.DenseNet201_Weights
         :members:
     """
-    weights = DenseNet201_Weights.verify(weights)
-
-    return _densenet(32, (6, 12, 48, 32), 64, weights, progress, **kwargs)
+    pass

@@ -83,11 +83,7 @@ class _LFW(VisionDataset):
         if self.view == "people":
             download_url(f"{self.download_url_prefix}{self.names}", self.root)
 
-    def _get_path(self, identity: str, no: Union[int, str]) -> str:
-        return os.path.join(self.images_dir, identity, f"{identity}_{int(no):04d}.jpg")
 
-    def extra_repr(self) -> str:
-        return f"Alignment: {self.image_set}\nSplit: {self.split}"
 
     def __len__(self) -> int:
         return len(self.data)
@@ -134,30 +130,7 @@ class LFWPeople(_LFW):
         self.class_to_idx = self._get_classes()
         self.data, self.targets = self._get_people()
 
-    def _get_people(self) -> tuple[list[str], list[int]]:
-        data, targets = [], []
-        with open(os.path.join(self.root, self.labels_file)) as f:
-            lines = f.readlines()
-            n_folds, s = (int(lines[0]), 1) if self.split == "10fold" else (1, 0)
 
-            for fold in range(n_folds):
-                n_lines = int(lines[s])
-                people = [line.strip().split("\t") for line in lines[s + 1 : s + n_lines + 1]]
-                s += n_lines + 1
-                for i, (identity, num_imgs) in enumerate(people):
-                    for num in range(1, int(num_imgs) + 1):
-                        img = self._get_path(identity, num)
-                        data.append(img)
-                        targets.append(self.class_to_idx[identity])
-
-        return data, targets
-
-    def _get_classes(self) -> dict[str, int]:
-        with open(os.path.join(self.root, self.names)) as f:
-            lines = f.readlines()
-            names = [line.strip().split()[0] for line in lines]
-        class_to_idx = {name: i for i, name in enumerate(names)}
-        return class_to_idx
 
     def __getitem__(self, index: int) -> tuple[Any, Any]:
         """
@@ -178,8 +151,6 @@ class LFWPeople(_LFW):
 
         return img, target
 
-    def extra_repr(self) -> str:
-        return super().extra_repr() + f"\nClasses (identities): {len(self.class_to_idx)}"
 
 
 class LFWPairs(_LFW):
@@ -223,33 +194,6 @@ class LFWPairs(_LFW):
 
         self.pair_names, self.data, self.targets = self._get_pairs(self.images_dir)
 
-    def _get_pairs(self, images_dir: str) -> tuple[list[tuple[str, str]], list[tuple[str, str]], list[int]]:
-        pair_names, data, targets = [], [], []
-        with open(os.path.join(self.root, self.labels_file)) as f:
-            lines = f.readlines()
-            if self.split == "10fold":
-                n_folds, n_pairs = lines[0].split("\t")
-                n_folds, n_pairs = int(n_folds), int(n_pairs)
-            else:
-                n_folds, n_pairs = 1, int(lines[0])
-            s = 1
-
-            for fold in range(n_folds):
-                matched_pairs = [line.strip().split("\t") for line in lines[s : s + n_pairs]]
-                unmatched_pairs = [line.strip().split("\t") for line in lines[s + n_pairs : s + (2 * n_pairs)]]
-                s += 2 * n_pairs
-                for pair in matched_pairs:
-                    img1, img2, same = self._get_path(pair[0], pair[1]), self._get_path(pair[0], pair[2]), 1
-                    pair_names.append((pair[0], pair[0]))
-                    data.append((img1, img2))
-                    targets.append(same)
-                for pair in unmatched_pairs:
-                    img1, img2, same = self._get_path(pair[0], pair[1]), self._get_path(pair[2], pair[3]), 0
-                    pair_names.append((pair[0], pair[2]))
-                    data.append((img1, img2))
-                    targets.append(same)
-
-        return pair_names, data, targets
 
     def __getitem__(self, index: int) -> tuple[Any, Any, int]:
         """

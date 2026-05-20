@@ -56,11 +56,6 @@ def rgb_to_grayscale_image(image: torch.Tensor, num_output_channels: int = 1) ->
     return _rgb_to_grayscale_image(image, num_output_channels=num_output_channels, preserve_dtype=True)
 
 
-@_register_kernel_internal(rgb_to_grayscale, PIL.Image.Image)
-def _rgb_to_grayscale_image_pil(image: PIL.Image.Image, num_output_channels: int = 1) -> PIL.Image.Image:
-    if num_output_channels not in (1, 3):
-        raise ValueError(f"num_output_channels must be 1 or 3, got {num_output_channels}.")
-    return _FP.to_grayscale(image, num_output_channels=num_output_channels)
 
 
 def grayscale_to_rgb(inpt: torch.Tensor) -> torch.Tensor:
@@ -84,9 +79,6 @@ def grayscale_to_rgb_image(image: torch.Tensor) -> torch.Tensor:
     return _rgb_to_grayscale_image(image, num_output_channels=3, preserve_dtype=True)
 
 
-@_register_kernel_internal(grayscale_to_rgb, PIL.Image.Image)
-def grayscale_to_rgb_image_pil(image: PIL.Image.Image) -> PIL.Image.Image:
-    return image.convert(mode="RGB")
 
 
 def _blend(image1: torch.Tensor, image2: torch.Tensor, ratio: float) -> torch.Tensor:
@@ -125,9 +117,6 @@ def adjust_brightness_image(image: torch.Tensor, brightness_factor: float) -> to
     return output if fp else output.to(image.dtype)
 
 
-@_register_kernel_internal(adjust_brightness, PIL.Image.Image)
-def _adjust_brightness_image_pil(image: PIL.Image.Image, brightness_factor: float) -> PIL.Image.Image:
-    return _FP.adjust_brightness(image, brightness_factor=brightness_factor)
 
 
 @_register_kernel_internal(adjust_brightness, tv_tensors.Video)
@@ -730,9 +719,6 @@ def permute_channels_image(image: torch.Tensor, permutation: list[int]) -> torch
     return image.reshape(shape)
 
 
-@_register_kernel_internal(permute_channels, PIL.Image.Image)
-def _permute_channels_image_pil(image: PIL.Image.Image, permutation: list[int]) -> PIL.Image.Image:
-    return to_pil_image(permute_channels_image(pil_to_tensor(image), permutation=permutation))
 
 
 @_register_kernel_internal(permute_channels, tv_tensors.Video)

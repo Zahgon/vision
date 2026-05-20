@@ -93,17 +93,11 @@ class WeightsEnum(Enum):
     def __repr__(self) -> str:
         return f"{self.__class__.__name__}.{self._name_}"
 
-    @property
-    def url(self):
-        return self.value.url
 
     @property
     def transforms(self):
         return self.value.transforms
 
-    @property
-    def meta(self):
-        return self.value.meta
 
 
 def get_weight(name: str) -> WeightsEnum:
@@ -194,12 +188,6 @@ BUILTIN_MODELS = {}
 
 
 def register_model(name: Optional[str] = None) -> Callable[[Callable[..., M]], Callable[..., M]]:
-    def wrapper(fn: Callable[..., M]) -> Callable[..., M]:
-        key = name if name is not None else fn.__name__
-        if key in BUILTIN_MODELS:
-            raise ValueError(f"An entry is already registered under the name '{key}'.")
-        BUILTIN_MODELS[key] = fn
-        return fn
 
     return wrapper
 

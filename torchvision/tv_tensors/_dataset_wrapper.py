@@ -110,9 +110,6 @@ def wrap_dataset_for_transforms_v2(dataset, target_keys=None):
 
 class WrapperFactories(dict):
     def register(self, dataset_cls):
-        def decorator(wrapper_factory):
-            self[dataset_cls] = wrapper_factory
-            return wrapper_factory
 
         return decorator
 
@@ -219,59 +216,18 @@ def raise_not_supported(description):
     )
 
 
-def identity(item):
-    return item
 
 
-def identity_wrapper_factory(dataset, target_keys):
-    def wrapper(idx, sample):
-        return sample
-
-    return wrapper
 
 
-def pil_image_to_mask(pil_image):
-    return tv_tensors.Mask(pil_image)
 
 
-def parse_target_keys(target_keys, *, available, default):
-    if target_keys is None:
-        target_keys = default
-    if target_keys == "all":
-        target_keys = available
-    else:
-        target_keys = set(target_keys)
-        extra = target_keys - available
-        if extra:
-            raise ValueError(f"Target keys {sorted(extra)} are not available")
-
-    return target_keys
 
 
-def list_of_dicts_to_dict_of_lists(list_of_dicts):
-    dict_of_lists = defaultdict(list)
-    for dct in list_of_dicts:
-        for key, value in dct.items():
-            dict_of_lists[key].append(value)
-    return dict(dict_of_lists)
 
 
-def wrap_target_by_type(target, *, target_types, type_wrappers):
-    if not isinstance(target, (tuple, list)):
-        target = [target]
-
-    wrapped_target = tuple(
-        type_wrappers.get(target_type, identity)(item) for target_type, item in zip(target_types, target)
-    )
-
-    if len(wrapped_target) == 1:
-        wrapped_target = wrapped_target[0]
-
-    return wrapped_target
 
 
-def classification_wrapper_factory(dataset, target_keys):
-    return identity_wrapper_factory(dataset, target_keys)
 
 
 for dataset_cls in [
@@ -289,12 +245,6 @@ for dataset_cls in [
     WRAPPER_FACTORIES.register(dataset_cls)(classification_wrapper_factory)
 
 
-def segmentation_wrapper_factory(dataset, target_keys):
-    def wrapper(idx, sample):
-        image, mask = sample
-        return image, pil_image_to_mask(mask)
-
-    return wrapper
 
 
 for dataset_cls in [
@@ -303,21 +253,6 @@ for dataset_cls in [
     WRAPPER_FACTORIES.register(dataset_cls)(segmentation_wrapper_factory)
 
 
-def video_classification_wrapper_factory(dataset, target_keys):
-    if dataset.video_clips.output_format == "THWC":
-        raise RuntimeError(
-            f"{type(dataset).__name__} with `output_format='THWC'` is not supported by this wrapper, "
-            f"since it is not compatible with the transformations. Please use `output_format='TCHW'` instead."
-        )
-
-    def wrapper(idx, sample):
-        video, audio, label = sample
-
-        video = tv_tensors.Video(video)
-
-        return video, audio, label
-
-    return wrapper
 
 
 for dataset_cls in [
@@ -328,92 +263,8 @@ for dataset_cls in [
     WRAPPER_FACTORIES.register(dataset_cls)(video_classification_wrapper_factory)
 
 
-@WRAPPER_FACTORIES.register(datasets.Caltech101)
-def caltech101_wrapper_factory(dataset, target_keys):
-    if "annotation" in dataset.target_type:
-        raise_not_supported("Caltech101 dataset with `target_type=['annotation', ...]`")
-
-    return classification_wrapper_factory(dataset, target_keys)
 
 
-@WRAPPER_FACTORIES.register(datasets.CocoDetection)
-def coco_dectection_wrapper_factory(dataset, target_keys):
-    target_keys = parse_target_keys(
-        target_keys,
-        available={
-            # native
-            "segmentation",
-            "area",
-            "iscrowd",
-            "image_id",
-            "bbox",
-            "category_id",
-            # added by the wrapper
-            "boxes",
-            "masks",
-            "labels",
-        },
-        default={"image_id", "boxes", "labels"},
-    )
-
-    def segmentation_to_mask(segmentation, *, canvas_size):
-        from pycocotools import mask
-
-        if isinstance(segmentation, dict):
-            # if counts is a string, it is already an encoded RLE mask
-            if not isinstance(segmentation["counts"], str):
-                segmentation = mask.frPyObjects(segmentation, *canvas_size)
-        elif isinstance(segmentation, list):
-            segmentation = mask.merge(mask.frPyObjects(segmentation, *canvas_size))
-        else:
-            raise ValueError(f"COCO segmentation expected to be a dict or a list, got {type(segmentation)}")
-        return torch.from_numpy(mask.decode(segmentation))
-
-    def wrapper(idx, sample):
-        image_id = dataset.ids[idx]
-
-        image, target = sample
-
-        if not target:
-            return image, dict(image_id=image_id)
-
-        canvas_size = tuple(F.get_size(image))
-
-        batched_target = list_of_dicts_to_dict_of_lists(target)
-        target = {}
-
-        if "image_id" in target_keys:
-            target["image_id"] = image_id
-
-        if "boxes" in target_keys:
-            target["boxes"] = F.convert_bounding_box_format(
-                tv_tensors.BoundingBoxes(
-                    batched_target["bbox"],
-                    format=tv_tensors.BoundingBoxFormat.XYWH,
-                    canvas_size=canvas_size,
-                ),
-                new_format=tv_tensors.BoundingBoxFormat.XYXY,
-            )
-
-        if "masks" in target_keys:
-            target["masks"] = tv_tensors.Mask(
-                torch.stack(
-                    [
-                        segmentation_to_mask(segmentation, canvas_size=canvas_size)
-                        for segmentation in batched_target["segmentation"]
-                    ]
-                ),
-            )
-
-        if "labels" in target_keys:
-            target["labels"] = torch.tensor(batched_target["category_id"])
-
-        for target_key in target_keys - {"image_id", "boxes", "masks", "labels"}:
-            target[target_key] = batched_target[target_key]
-
-        return image, target
-
-    return wrapper
 
 
 WRAPPER_FACTORIES.register(datasets.CocoCaptions)(identity_wrapper_factory)
@@ -445,222 +296,19 @@ VOC_DETECTION_CATEGORIES = [
 VOC_DETECTION_CATEGORY_TO_IDX = dict(zip(VOC_DETECTION_CATEGORIES, range(len(VOC_DETECTION_CATEGORIES))))
 
 
-@WRAPPER_FACTORIES.register(datasets.VOCDetection)
-def voc_detection_wrapper_factory(dataset, target_keys):
-    target_keys = parse_target_keys(
-        target_keys,
-        available={
-            # native
-            "annotation",
-            # added by the wrapper
-            "boxes",
-            "labels",
-        },
-        default={"boxes", "labels"},
-    )
-
-    def wrapper(idx, sample):
-        image, target = sample
-
-        batched_instances = list_of_dicts_to_dict_of_lists(target["annotation"]["object"])
-
-        if "annotation" not in target_keys:
-            target = {}
-
-        if "boxes" in target_keys:
-            target["boxes"] = tv_tensors.BoundingBoxes(
-                [
-                    [int(bndbox[part]) for part in ("xmin", "ymin", "xmax", "ymax")]
-                    for bndbox in batched_instances["bndbox"]
-                ],
-                format=tv_tensors.BoundingBoxFormat.XYXY,
-                canvas_size=(image.height, image.width),
-            )
-
-        if "labels" in target_keys:
-            target["labels"] = torch.tensor(
-                [VOC_DETECTION_CATEGORY_TO_IDX[category] for category in batched_instances["name"]]
-            )
-
-        return image, target
-
-    return wrapper
 
 
-@WRAPPER_FACTORIES.register(datasets.SBDataset)
-def sbd_wrapper(dataset, target_keys):
-    if dataset.mode == "boundaries":
-        raise_not_supported("SBDataset with mode='boundaries'")
-
-    return segmentation_wrapper_factory(dataset, target_keys)
 
 
-@WRAPPER_FACTORIES.register(datasets.CelebA)
-def celeba_wrapper_factory(dataset, target_keys):
-    if any(target_type in dataset.target_type for target_type in ["attr", "landmarks"]):
-        raise_not_supported("`CelebA` dataset with `target_type=['attr', 'landmarks', ...]`")
-
-    def wrapper(idx, sample):
-        image, target = sample
-
-        target = wrap_target_by_type(
-            target,
-            target_types=dataset.target_type,
-            type_wrappers={
-                "bbox": lambda item: F.convert_bounding_box_format(
-                    tv_tensors.BoundingBoxes(
-                        item,
-                        format=tv_tensors.BoundingBoxFormat.XYWH,
-                        canvas_size=(image.height, image.width),
-                    ),
-                    new_format=tv_tensors.BoundingBoxFormat.XYXY,
-                ),
-            },
-        )
-
-        return image, target
-
-    return wrapper
 
 
 KITTI_CATEGORIES = ["Car", "Van", "Truck", "Pedestrian", "Person_sitting", "Cyclist", "Tram", "Misc", "DontCare"]
 KITTI_CATEGORY_TO_IDX = dict(zip(KITTI_CATEGORIES, range(len(KITTI_CATEGORIES))))
 
 
-@WRAPPER_FACTORIES.register(datasets.Kitti)
-def kitti_wrapper_factory(dataset, target_keys):
-    target_keys = parse_target_keys(
-        target_keys,
-        available={
-            # native
-            "type",
-            "truncated",
-            "occluded",
-            "alpha",
-            "bbox",
-            "dimensions",
-            "location",
-            "rotation_y",
-            # added by the wrapper
-            "boxes",
-            "labels",
-        },
-        default={"boxes", "labels"},
-    )
-
-    def wrapper(idx, sample):
-        image, target = sample
-
-        if target is None:
-            return image, target
-
-        batched_target = list_of_dicts_to_dict_of_lists(target)
-        target = {}
-
-        if "boxes" in target_keys:
-            target["boxes"] = tv_tensors.BoundingBoxes(
-                batched_target["bbox"],
-                format=tv_tensors.BoundingBoxFormat.XYXY,
-                canvas_size=(image.height, image.width),
-            )
-
-        if "labels" in target_keys:
-            target["labels"] = torch.tensor([KITTI_CATEGORY_TO_IDX[category] for category in batched_target["type"]])
-
-        for target_key in target_keys - {"boxes", "labels"}:
-            target[target_key] = batched_target[target_key]
-
-        return image, target
-
-    return wrapper
 
 
-@WRAPPER_FACTORIES.register(datasets.OxfordIIITPet)
-def oxford_iiit_pet_wrapper_factor(dataset, target_keys):
-    def wrapper(idx, sample):
-        image, target = sample
-
-        if target is not None:
-            target = wrap_target_by_type(
-                target,
-                target_types=dataset._target_types,
-                type_wrappers={
-                    "segmentation": pil_image_to_mask,
-                },
-            )
-
-        return image, target
-
-    return wrapper
 
 
-@WRAPPER_FACTORIES.register(datasets.Cityscapes)
-def cityscapes_wrapper_factory(dataset, target_keys):
-    if any(target_type in dataset.target_type for target_type in ["polygon", "color"]):
-        raise_not_supported("`Cityscapes` dataset with `target_type=['polygon', 'color', ...]`")
-
-    def instance_segmentation_wrapper(mask):
-        # See https://github.com/mcordts/cityscapesScripts/blob/8da5dd00c9069058ccc134654116aac52d4f6fa2/cityscapesscripts/preparation/json2instanceImg.py#L7-L21
-        data = pil_image_to_mask(mask)
-        masks = []
-        labels = []
-        for id in data.unique():
-            masks.append(data == id)
-            label = id
-            if label >= 1_000:
-                label //= 1_000
-            labels.append(label)
-        return dict(masks=tv_tensors.Mask(torch.stack(masks)), labels=torch.stack(labels))
-
-    def wrapper(idx, sample):
-        image, target = sample
-
-        target = wrap_target_by_type(
-            target,
-            target_types=dataset.target_type,
-            type_wrappers={
-                "instance": instance_segmentation_wrapper,
-                "semantic": pil_image_to_mask,
-            },
-        )
-
-        return image, target
-
-    return wrapper
 
 
-@WRAPPER_FACTORIES.register(datasets.WIDERFace)
-def widerface_wrapper(dataset, target_keys):
-    target_keys = parse_target_keys(
-        target_keys,
-        available={
-            "bbox",
-            "blur",
-            "expression",
-            "illumination",
-            "occlusion",
-            "pose",
-            "invalid",
-        },
-        default="all",
-    )
-
-    def wrapper(idx, sample):
-        image, target = sample
-
-        if target is None:
-            return image, target
-
-        target = {key: target[key] for key in target_keys}
-
-        if "bbox" in target_keys:
-            target["bbox"] = F.convert_bounding_box_format(
-                tv_tensors.BoundingBoxes(
-                    target["bbox"], format=tv_tensors.BoundingBoxFormat.XYWH, canvas_size=(image.height, image.width)
-                ),
-                new_format=tv_tensors.BoundingBoxFormat.XYXY,
-            )
-
-        return image, target
-
-    return wrapper

@@ -86,8 +86,6 @@ class Food101(VisionDataset):
 
         return image, label
 
-    def extra_repr(self) -> str:
-        return f"split={self._split}"
 
     def _check_exists(self) -> bool:
         return all(folder.exists() and folder.is_dir() for folder in (self._meta_folder, self._images_folder))

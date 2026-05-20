@@ -140,9 +140,6 @@ class VOCSegmentation(_VOCBase):
     _TARGET_DIR = "SegmentationClass"
     _TARGET_FILE_EXT = ".png"
 
-    @property
-    def masks(self) -> list[str]:
-        return self.targets
 
     def __getitem__(self, index: int) -> tuple[Any, Any]:
         """
@@ -205,20 +202,3 @@ class VOCDetection(_VOCBase):
 
         return img, target
 
-    @staticmethod
-    def parse_voc_xml(node: ET_Element) -> dict[str, Any]:
-        voc_dict: dict[str, Any] = {}
-        children = list(node)
-        if children:
-            def_dic: dict[str, Any] = collections.defaultdict(list)
-            for dc in map(VOCDetection.parse_voc_xml, children):
-                for ind, v in dc.items():
-                    def_dic[ind].append(v)
-            if node.tag == "annotation":
-                def_dic["object"] = [def_dic["object"]]
-            voc_dict = {node.tag: {ind: v[0] if len(v) == 1 else v for ind, v in def_dic.items()}}
-        if node.text:
-            text = node.text.strip()
-            if not children:
-                voc_dict[node.tag] = text
-        return voc_dict

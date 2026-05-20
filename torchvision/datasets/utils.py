@@ -206,11 +206,6 @@ def download_file_from_google_drive(
         raise RuntimeError("File not found or corrupted.")
 
 
-def _extract_tar(
-    from_path: Union[str, pathlib.Path], to_path: Union[str, pathlib.Path], compression: Optional[str]
-) -> None:
-    with tarfile.open(from_path, f"r:{compression[1:]}" if compression else "r") as tar:
-        tar.extractall(to_path)
 
 
 _ZIP_COMPRESSION_MAP: dict[str, int] = {
@@ -219,13 +214,6 @@ _ZIP_COMPRESSION_MAP: dict[str, int] = {
 }
 
 
-def _extract_zip(
-    from_path: Union[str, pathlib.Path], to_path: Union[str, pathlib.Path], compression: Optional[str]
-) -> None:
-    with zipfile.ZipFile(
-        from_path, "r", compression=_ZIP_COMPRESSION_MAP[compression] if compression else zipfile.ZIP_STORED
-    ) as zip:
-        zip.extractall(to_path)
 
 
 _ARCHIVE_EXTRACTORS: dict[str, Callable[[Union[str, pathlib.Path], Union[str, pathlib.Path], Optional[str]], None]] = {

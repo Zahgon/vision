@@ -402,18 +402,7 @@ class Matcher:
         it is unmatched, then match it to the ground-truth with which it has the highest
         quality value.
         """
-        # For each gt, find the prediction with which it has the highest quality
-        highest_quality_foreach_gt, _ = match_quality_matrix.max(dim=1)
-        # Find the highest quality match available, even if it is low, including ties
-        gt_pred_pairs_of_highest_quality = torch.where(match_quality_matrix == highest_quality_foreach_gt[:, None])
-        # Example gt_pred_pairs_of_highest_quality:
-        # (tensor([0, 1, 1, 2, 2, 3, 3, 4, 5, 5]),
-        #  tensor([39796, 32055, 32070, 39190, 40255, 40390, 41455, 45470, 45325, 46390]))
-        # Each element in the first tensor is a gt index, and each element in second tensor is a prediction index
-        # Note how gt items 1, 2, 3, and 5 each have two ties
-
-        pred_inds_to_update = gt_pred_pairs_of_highest_quality[1]
-        matches[pred_inds_to_update] = all_matches[pred_inds_to_update]
+        pass
 
 
 class SSDMatcher(Matcher):
@@ -462,22 +451,7 @@ def retrieve_out_channels(model: nn.Module, size: tuple[int, int]) -> list[int]:
     Returns:
         out_channels (List[int]): A list of the output channels of the model.
     """
-    in_training = model.training
-    model.eval()
-
-    with torch.no_grad():
-        # Use dummy data to retrieve the feature map sizes to avoid hard-coding their values
-        device = next(model.parameters()).device
-        tmp_img = torch.zeros((1, 3, size[1], size[0]), device=device)
-        features = model(tmp_img)
-        if isinstance(features, torch.Tensor):
-            features = OrderedDict([("0", features)])
-        out_channels = [x.size(1) for x in features.values()]
-
-    if in_training:
-        model.train()
-
-    return out_channels
+    pass
 
 
 @torch.jit.unused
@@ -504,11 +478,7 @@ def _topk_min(input: Tensor, orig_kval: int, axis: int) -> int:
     Returns:
         min_kval (int): Appropriately selected k-value.
     """
-    if not torch.jit.is_tracing():
-        return min(orig_kval, input.size(axis))
-    axis_dim_val = torch._shape_as_tensor(input)[axis].unsqueeze(0)
-    min_kval = torch.min(torch.cat((torch.tensor([orig_kval], dtype=axis_dim_val.dtype), axis_dim_val), 0))
-    return _fake_cast_onnx(min_kval)
+    pass
 
 
 def _box_loss(

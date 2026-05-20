@@ -13,9 +13,6 @@ from .._api import register_dataset, register_info
 NAME = "fer2013"
 
 
-@register_info(NAME)
-def _info() -> dict[str, Any]:
-    return dict(categories=("angry", "disgust", "fear", "happy", "sad", "surprise", "neutral"))
 
 
 @register_dataset(NAME)
@@ -45,20 +42,7 @@ class FER2013(Dataset):
         )
         return [archive]
 
-    def _prepare_sample(self, data: dict[str, Any]) -> dict[str, Any]:
-        label_id = data.get("emotion")
 
-        return dict(
-            image=Image(torch.tensor([int(idx) for idx in data["pixels"].split()], dtype=torch.uint8).reshape(48, 48)),
-            label=Label(int(label_id), categories=self._categories) if label_id is not None else None,
-        )
-
-    def _datapipe(self, resource_dps: list[IterDataPipe]) -> IterDataPipe[dict[str, Any]]:
-        dp = resource_dps[0]
-        dp = CSVDictParser(dp)
-        dp = hint_shuffling(dp)
-        dp = hint_sharding(dp)
-        return Mapper(dp, self._prepare_sample)
 
     def __len__(self) -> int:
         return 28_709 if self._split == "train" else 3_589

@@ -99,8 +99,6 @@ class DistributedSampler(Sampler):
     def __len__(self) -> int:
         return self.num_samples
 
-    def set_epoch(self, epoch: int) -> None:
-        self.epoch = epoch
 
 
 class UniformClipSampler(Sampler):

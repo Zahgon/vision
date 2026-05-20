@@ -36,10 +36,7 @@ def set_image_backend(backend):
             The :mod:`accimage` package uses the Intel IPP library. It is
             generally faster than PIL, but does not support as many operations.
     """
-    global _image_backend
-    if backend not in ["PIL", "accimage"]:
-        raise ValueError(f"Invalid backend '{backend}'. Options are 'PIL' and 'accimage'")
-    _image_backend = backend
+    pass
 
 
 def get_image_backend():
@@ -68,8 +65,7 @@ def get_video_backend():
     Returns:
         str: Name of the video backend. Currently only 'pyav' is supported.
     """
-
-    return _video_backend
+    pass
 
 
 def _is_tracing():

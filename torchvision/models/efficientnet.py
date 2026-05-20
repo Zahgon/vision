@@ -80,9 +80,6 @@ class MBConvConfig(_MBConvConfig):
             block = MBConv
         super().__init__(expand_ratio, kernel, stride, input_channels, out_channels, num_layers, block)
 
-    @staticmethod
-    def adjust_depth(num_layers: int, depth_mult: float):
-        return int(math.ceil(num_layers * depth_mult))
 
 
 class FusedMBConvConfig(_MBConvConfig):
@@ -161,12 +158,6 @@ class MBConv(nn.Module):
         self.stochastic_depth = StochasticDepth(stochastic_depth_prob, "row")
         self.out_channels = cnf.out_channels
 
-    def forward(self, input: Tensor) -> Tensor:
-        result = self.block(input)
-        if self.use_res_connect:
-            result = self.stochastic_depth(result)
-            result += input
-        return result
 
 
 class FusedMBConv(nn.Module):
@@ -222,12 +213,6 @@ class FusedMBConv(nn.Module):
         self.stochastic_depth = StochasticDepth(stochastic_depth_prob, "row")
         self.out_channels = cnf.out_channels
 
-    def forward(self, input: Tensor) -> Tensor:
-        result = self.block(input)
-        if self.use_res_connect:
-            result = self.stochastic_depth(result)
-            result += input
-        return result
 
 
 class EfficientNet(nn.Module):
@@ -330,92 +315,11 @@ class EfficientNet(nn.Module):
                 nn.init.uniform_(m.weight, -init_range, init_range)
                 nn.init.zeros_(m.bias)
 
-    def _forward_impl(self, x: Tensor) -> Tensor:
-        x = self.features(x)
-
-        x = self.avgpool(x)
-        x = torch.flatten(x, 1)
-
-        x = self.classifier(x)
-
-        return x
-
-    def forward(self, x: Tensor) -> Tensor:
-        return self._forward_impl(x)
 
 
-def _efficientnet(
-    inverted_residual_setting: Sequence[Union[MBConvConfig, FusedMBConvConfig]],
-    dropout: float,
-    last_channel: Optional[int],
-    weights: Optional[WeightsEnum],
-    progress: bool,
-    **kwargs: Any,
-) -> EfficientNet:
-    if weights is not None:
-        _ovewrite_named_param(kwargs, "num_classes", len(weights.meta["categories"]))
-
-    model = EfficientNet(inverted_residual_setting, dropout, last_channel=last_channel, **kwargs)
-
-    if weights is not None:
-        model.load_state_dict(weights.get_state_dict(progress=progress, check_hash=True))
-
-    return model
 
 
-def _efficientnet_conf(
-    arch: str,
-    **kwargs: Any,
-) -> tuple[Sequence[Union[MBConvConfig, FusedMBConvConfig]], Optional[int]]:
-    inverted_residual_setting: Sequence[Union[MBConvConfig, FusedMBConvConfig]]
-    if arch.startswith("efficientnet_b"):
-        bneck_conf = partial(MBConvConfig, width_mult=kwargs.pop("width_mult"), depth_mult=kwargs.pop("depth_mult"))
-        inverted_residual_setting = [
-            bneck_conf(1, 3, 1, 32, 16, 1),
-            bneck_conf(6, 3, 2, 16, 24, 2),
-            bneck_conf(6, 5, 2, 24, 40, 2),
-            bneck_conf(6, 3, 2, 40, 80, 3),
-            bneck_conf(6, 5, 1, 80, 112, 3),
-            bneck_conf(6, 5, 2, 112, 192, 4),
-            bneck_conf(6, 3, 1, 192, 320, 1),
-        ]
-        last_channel = None
-    elif arch.startswith("efficientnet_v2_s"):
-        inverted_residual_setting = [
-            FusedMBConvConfig(1, 3, 1, 24, 24, 2),
-            FusedMBConvConfig(4, 3, 2, 24, 48, 4),
-            FusedMBConvConfig(4, 3, 2, 48, 64, 4),
-            MBConvConfig(4, 3, 2, 64, 128, 6),
-            MBConvConfig(6, 3, 1, 128, 160, 9),
-            MBConvConfig(6, 3, 2, 160, 256, 15),
-        ]
-        last_channel = 1280
-    elif arch.startswith("efficientnet_v2_m"):
-        inverted_residual_setting = [
-            FusedMBConvConfig(1, 3, 1, 24, 24, 3),
-            FusedMBConvConfig(4, 3, 2, 24, 48, 5),
-            FusedMBConvConfig(4, 3, 2, 48, 80, 5),
-            MBConvConfig(4, 3, 2, 80, 160, 7),
-            MBConvConfig(6, 3, 1, 160, 176, 14),
-            MBConvConfig(6, 3, 2, 176, 304, 18),
-            MBConvConfig(6, 3, 1, 304, 512, 5),
-        ]
-        last_channel = 1280
-    elif arch.startswith("efficientnet_v2_l"):
-        inverted_residual_setting = [
-            FusedMBConvConfig(1, 3, 1, 32, 32, 4),
-            FusedMBConvConfig(4, 3, 2, 32, 64, 7),
-            FusedMBConvConfig(4, 3, 2, 64, 96, 7),
-            MBConvConfig(4, 3, 2, 96, 192, 10),
-            MBConvConfig(6, 3, 1, 192, 224, 19),
-            MBConvConfig(6, 3, 2, 224, 384, 25),
-            MBConvConfig(6, 3, 1, 384, 640, 7),
-        ]
-        last_channel = 1280
-    else:
-        raise ValueError(f"Unsupported model type {arch}")
 
-    return inverted_residual_setting, last_channel
 
 
 _COMMON_META: dict[str, Any] = {
@@ -765,12 +669,7 @@ def efficientnet_b0(
     .. autoclass:: torchvision.models.EfficientNet_B0_Weights
         :members:
     """
-    weights = EfficientNet_B0_Weights.verify(weights)
-
-    inverted_residual_setting, last_channel = _efficientnet_conf("efficientnet_b0", width_mult=1.0, depth_mult=1.0)
-    return _efficientnet(
-        inverted_residual_setting, kwargs.pop("dropout", 0.2), last_channel, weights, progress, **kwargs
-    )
+    pass
 
 
 @register_model()
@@ -796,12 +695,7 @@ def efficientnet_b1(
     .. autoclass:: torchvision.models.EfficientNet_B1_Weights
         :members:
     """
-    weights = EfficientNet_B1_Weights.verify(weights)
-
-    inverted_residual_setting, last_channel = _efficientnet_conf("efficientnet_b1", width_mult=1.0, depth_mult=1.1)
-    return _efficientnet(
-        inverted_residual_setting, kwargs.pop("dropout", 0.2), last_channel, weights, progress, **kwargs
-    )
+    pass
 
 
 @register_model()
@@ -827,12 +721,7 @@ def efficientnet_b2(
     .. autoclass:: torchvision.models.EfficientNet_B2_Weights
         :members:
     """
-    weights = EfficientNet_B2_Weights.verify(weights)
-
-    inverted_residual_setting, last_channel = _efficientnet_conf("efficientnet_b2", width_mult=1.1, depth_mult=1.2)
-    return _efficientnet(
-        inverted_residual_setting, kwargs.pop("dropout", 0.3), last_channel, weights, progress, **kwargs
-    )
+    pass
 
 
 @register_model()
@@ -858,17 +747,7 @@ def efficientnet_b3(
     .. autoclass:: torchvision.models.EfficientNet_B3_Weights
         :members:
     """
-    weights = EfficientNet_B3_Weights.verify(weights)
-
-    inverted_residual_setting, last_channel = _efficientnet_conf("efficientnet_b3", width_mult=1.2, depth_mult=1.4)
-    return _efficientnet(
-        inverted_residual_setting,
-        kwargs.pop("dropout", 0.3),
-        last_channel,
-        weights,
-        progress,
-        **kwargs,
-    )
+    pass
 
 
 @register_model()
@@ -894,17 +773,7 @@ def efficientnet_b4(
     .. autoclass:: torchvision.models.EfficientNet_B4_Weights
         :members:
     """
-    weights = EfficientNet_B4_Weights.verify(weights)
-
-    inverted_residual_setting, last_channel = _efficientnet_conf("efficientnet_b4", width_mult=1.4, depth_mult=1.8)
-    return _efficientnet(
-        inverted_residual_setting,
-        kwargs.pop("dropout", 0.4),
-        last_channel,
-        weights,
-        progress,
-        **kwargs,
-    )
+    pass
 
 
 @register_model()
@@ -930,18 +799,7 @@ def efficientnet_b5(
     .. autoclass:: torchvision.models.EfficientNet_B5_Weights
         :members:
     """
-    weights = EfficientNet_B5_Weights.verify(weights)
-
-    inverted_residual_setting, last_channel = _efficientnet_conf("efficientnet_b5", width_mult=1.6, depth_mult=2.2)
-    return _efficientnet(
-        inverted_residual_setting,
-        kwargs.pop("dropout", 0.4),
-        last_channel,
-        weights,
-        progress,
-        norm_layer=partial(nn.BatchNorm2d, eps=0.001, momentum=0.01),
-        **kwargs,
-    )
+    pass
 
 
 @register_model()
@@ -967,18 +825,7 @@ def efficientnet_b6(
     .. autoclass:: torchvision.models.EfficientNet_B6_Weights
         :members:
     """
-    weights = EfficientNet_B6_Weights.verify(weights)
-
-    inverted_residual_setting, last_channel = _efficientnet_conf("efficientnet_b6", width_mult=1.8, depth_mult=2.6)
-    return _efficientnet(
-        inverted_residual_setting,
-        kwargs.pop("dropout", 0.5),
-        last_channel,
-        weights,
-        progress,
-        norm_layer=partial(nn.BatchNorm2d, eps=0.001, momentum=0.01),
-        **kwargs,
-    )
+    pass
 
 
 @register_model()
@@ -1004,18 +851,7 @@ def efficientnet_b7(
     .. autoclass:: torchvision.models.EfficientNet_B7_Weights
         :members:
     """
-    weights = EfficientNet_B7_Weights.verify(weights)
-
-    inverted_residual_setting, last_channel = _efficientnet_conf("efficientnet_b7", width_mult=2.0, depth_mult=3.1)
-    return _efficientnet(
-        inverted_residual_setting,
-        kwargs.pop("dropout", 0.5),
-        last_channel,
-        weights,
-        progress,
-        norm_layer=partial(nn.BatchNorm2d, eps=0.001, momentum=0.01),
-        **kwargs,
-    )
+    pass
 
 
 @register_model()
@@ -1042,18 +878,7 @@ def efficientnet_v2_s(
     .. autoclass:: torchvision.models.EfficientNet_V2_S_Weights
         :members:
     """
-    weights = EfficientNet_V2_S_Weights.verify(weights)
-
-    inverted_residual_setting, last_channel = _efficientnet_conf("efficientnet_v2_s")
-    return _efficientnet(
-        inverted_residual_setting,
-        kwargs.pop("dropout", 0.2),
-        last_channel,
-        weights,
-        progress,
-        norm_layer=partial(nn.BatchNorm2d, eps=1e-03),
-        **kwargs,
-    )
+    pass
 
 
 @register_model()
@@ -1080,18 +905,7 @@ def efficientnet_v2_m(
     .. autoclass:: torchvision.models.EfficientNet_V2_M_Weights
         :members:
     """
-    weights = EfficientNet_V2_M_Weights.verify(weights)
-
-    inverted_residual_setting, last_channel = _efficientnet_conf("efficientnet_v2_m")
-    return _efficientnet(
-        inverted_residual_setting,
-        kwargs.pop("dropout", 0.3),
-        last_channel,
-        weights,
-        progress,
-        norm_layer=partial(nn.BatchNorm2d, eps=1e-03),
-        **kwargs,
-    )
+    pass
 
 
 @register_model()
@@ -1118,15 +932,4 @@ def efficientnet_v2_l(
     .. autoclass:: torchvision.models.EfficientNet_V2_L_Weights
         :members:
     """
-    weights = EfficientNet_V2_L_Weights.verify(weights)
-
-    inverted_residual_setting, last_channel = _efficientnet_conf("efficientnet_v2_l")
-    return _efficientnet(
-        inverted_residual_setting,
-        kwargs.pop("dropout", 0.4),
-        last_channel,
-        weights,
-        progress,
-        norm_layer=partial(nn.BatchNorm2d, eps=1e-03),
-        **kwargs,
-    )
+    pass

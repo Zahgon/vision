@@ -16,9 +16,6 @@ from .._api import register_dataset, register_info
 NAME = "country211"
 
 
-@register_info(NAME)
-def _info() -> dict[str, Any]:
-    return dict(categories=read_categories_file(NAME))
 
 
 @register_dataset(NAME)
@@ -49,24 +46,8 @@ class Country211(Dataset):
             )
         ]
 
-    def _prepare_sample(self, data: tuple[str, Any]) -> dict[str, Any]:
-        path, buffer = data
-        category = pathlib.Path(path).parent.name
-        return dict(
-            label=Label.from_category(category, categories=self._categories),
-            path=path,
-            image=EncodedImage.from_file(buffer),
-        )
 
-    def _filter_split(self, data: tuple[str, Any], *, split: str) -> bool:
-        return pathlib.Path(data[0]).parent.parent.name == split
 
-    def _datapipe(self, resource_dps: list[IterDataPipe]) -> IterDataPipe[dict[str, Any]]:
-        dp = resource_dps[0]
-        dp = Filter(dp, path_comparator("parent.parent.name", self._split_folder_name))
-        dp = hint_shuffling(dp)
-        dp = hint_sharding(dp)
-        return Mapper(dp, self._prepare_sample)
 
     def __len__(self) -> int:
         return {

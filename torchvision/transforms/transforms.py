@@ -202,8 +202,6 @@ class ConvertImageDtype(torch.nn.Module):
         _log_api_usage_once(self)
         self.dtype = dtype
 
-    def forward(self, image):
-        return F.convert_image_dtype(image, self.dtype)
 
 
 class ToPILImage:
@@ -282,7 +280,7 @@ class Normalize(torch.nn.Module):
         Returns:
             Tensor: Normalized Tensor image.
         """
-        return F.normalize(tensor, self.mean, self.std, self.inplace)
+        pass
 
     def __repr__(self) -> str:
         return f"{self.__class__.__name__}(mean={self.mean}, std={self.std})"
@@ -359,7 +357,7 @@ class Resize(torch.nn.Module):
         Returns:
             PIL Image or Tensor: Rescaled image.
         """
-        return F.resize(img, self.size, self.interpolation, self.max_size, self.antialias)
+        pass
 
     def __repr__(self) -> str:
         detail = f"(size={self.size}, interpolation={self.interpolation.value}, max_size={self.max_size}, antialias={self.antialias})"
@@ -391,7 +389,7 @@ class CenterCrop(torch.nn.Module):
         Returns:
             PIL Image or Tensor: Cropped image.
         """
-        return F.center_crop(img, self.size)
+        pass
 
     def __repr__(self) -> str:
         return f"{self.__class__.__name__}(size={self.size})"
@@ -464,7 +462,7 @@ class Pad(torch.nn.Module):
         Returns:
             PIL Image or Tensor: Padded image.
         """
-        return F.pad(img, self.padding, self.fill, self.padding_mode)
+        pass
 
     def __repr__(self) -> str:
         return f"{self.__class__.__name__}(padding={self.padding}, fill={self.fill}, padding_mode={self.padding_mode})"
@@ -541,12 +539,6 @@ class RandomApply(torch.nn.Module):
         self.transforms = transforms
         self.p = p
 
-    def forward(self, img):
-        if self.p < torch.rand(1):
-            return img
-        for t in self.transforms:
-            img = t(img)
-        return img
 
     def __repr__(self) -> str:
         format_string = self.__class__.__name__ + "("
@@ -673,22 +665,7 @@ class RandomCrop(torch.nn.Module):
         Returns:
             PIL Image or Tensor: Cropped image.
         """
-        if self.padding is not None:
-            img = F.pad(img, self.padding, self.fill, self.padding_mode)
-
-        _, height, width = F.get_dimensions(img)
-        # pad the width if needed
-        if self.pad_if_needed and width < self.size[1]:
-            padding = [self.size[1] - width, 0]
-            img = F.pad(img, padding, self.fill, self.padding_mode)
-        # pad the height if needed
-        if self.pad_if_needed and height < self.size[0]:
-            padding = [0, self.size[0] - height]
-            img = F.pad(img, padding, self.fill, self.padding_mode)
-
-        i, j, h, w = self.get_params(img, self.size)
-
-        return F.crop(img, i, j, h, w)
+        pass
 
     def __repr__(self) -> str:
         return f"{self.__class__.__name__}(size={self.size}, padding={self.padding})"
@@ -717,9 +694,7 @@ class RandomHorizontalFlip(torch.nn.Module):
         Returns:
             PIL Image or Tensor: Randomly flipped image.
         """
-        if torch.rand(1) < self.p:
-            return F.hflip(img)
-        return img
+        pass
 
     def __repr__(self) -> str:
         return f"{self.__class__.__name__}(p={self.p})"
@@ -748,9 +723,7 @@ class RandomVerticalFlip(torch.nn.Module):
         Returns:
             PIL Image or Tensor: Randomly flipped image.
         """
-        if torch.rand(1) < self.p:
-            return F.vflip(img)
-        return img
+        pass
 
     def __repr__(self) -> str:
         return f"{self.__class__.__name__}(p={self.p})"
@@ -799,19 +772,7 @@ class RandomPerspective(torch.nn.Module):
         Returns:
             PIL Image or Tensor: Randomly transformed image.
         """
-
-        fill = self.fill
-        channels, height, width = F.get_dimensions(img)
-        if isinstance(img, Tensor):
-            if isinstance(fill, (int, float)):
-                fill = [float(fill)] * channels
-            else:
-                fill = [float(f) for f in fill]
-
-        if torch.rand(1) < self.p:
-            startpoints, endpoints = self.get_params(width, height, self.distortion_scale)
-            return F.perspective(img, startpoints, endpoints, self.interpolation, fill)
-        return img
+        pass
 
     @staticmethod
     def get_params(width: int, height: int, distortion_scale: float) -> tuple[list[list[int]], list[list[int]]]:
@@ -977,8 +938,7 @@ class RandomResizedCrop(torch.nn.Module):
         Returns:
             PIL Image or Tensor: Randomly cropped and resized image.
         """
-        i, j, h, w = self.get_params(img, self.scale, self.ratio)
-        return F.resized_crop(img, i, j, h, w, self.size, self.interpolation, antialias=self.antialias)
+        pass
 
     def __repr__(self) -> str:
         interpolate_str = self.interpolation.value
@@ -1031,7 +991,7 @@ class FiveCrop(torch.nn.Module):
         Returns:
             tuple of 5 images. Image can be PIL Image or Tensor
         """
-        return F.five_crop(img, self.size)
+        pass
 
     def __repr__(self) -> str:
         return f"{self.__class__.__name__}(size={self.size})"
@@ -1081,7 +1041,7 @@ class TenCrop(torch.nn.Module):
         Returns:
             tuple of 10 images. Image can be PIL Image or Tensor
         """
-        return F.ten_crop(img, self.size, self.vertical_flip)
+        pass
 
     def __repr__(self) -> str:
         return f"{self.__class__.__name__}(size={self.size}, vertical_flip={self.vertical_flip})"
@@ -1142,26 +1102,7 @@ class LinearTransformation(torch.nn.Module):
         Returns:
             Tensor: Transformed image.
         """
-        shape = tensor.shape
-        n = shape[-3] * shape[-2] * shape[-1]
-        if n != self.transformation_matrix.shape[0]:
-            raise ValueError(
-                "Input tensor and transformation matrix have incompatible shape."
-                + f"[{shape[-3]} x {shape[-2]} x {shape[-1]}] != "
-                + f"{self.transformation_matrix.shape[0]}"
-            )
-
-        if tensor.device.type != self.mean_vector.device.type:
-            raise ValueError(
-                "Input tensor should be on the same device as transformation matrix and mean vector. "
-                f"Got {tensor.device} vs {self.mean_vector.device}"
-            )
-
-        flat_tensor = tensor.view(-1, n) - self.mean_vector
-        transformation_matrix = self.transformation_matrix.to(flat_tensor.dtype)
-        transformed_tensor = torch.mm(flat_tensor, transformation_matrix)
-        tensor = transformed_tensor.view(shape)
-        return tensor
+        pass
 
     def __repr__(self) -> str:
         s = (
@@ -1210,28 +1151,6 @@ class ColorJitter(torch.nn.Module):
         self.saturation = self._check_input(saturation, "saturation")
         self.hue = self._check_input(hue, "hue", center=0, bound=(-0.5, 0.5), clip_first_on_zero=False)
 
-    @torch.jit.unused
-    def _check_input(self, value, name, center=1, bound=(0, float("inf")), clip_first_on_zero=True):
-        if isinstance(value, numbers.Number):
-            if value < 0:
-                raise ValueError(f"If {name} is a single number, it must be non negative.")
-            value = [center - float(value), center + float(value)]
-            if clip_first_on_zero:
-                value[0] = max(value[0], 0.0)
-        elif isinstance(value, (tuple, list)) and len(value) == 2:
-            value = [float(value[0]), float(value[1])]
-        else:
-            raise TypeError(f"{name} should be a single number or a list/tuple with length 2.")
-
-        if not bound[0] <= value[0] <= value[1] <= bound[1]:
-            raise ValueError(f"{name} values should be between {bound}, but got {value}.")
-
-        # if value is 0 or (1., 1.) for brightness/contrast/saturation
-        # or (0., 0.) for hue, do nothing
-        if value[0] == value[1] == center:
-            return None
-        else:
-            return tuple(value)
 
     @staticmethod
     def get_params(
@@ -1273,21 +1192,7 @@ class ColorJitter(torch.nn.Module):
         Returns:
             PIL Image or Tensor: Color jittered image.
         """
-        fn_idx, brightness_factor, contrast_factor, saturation_factor, hue_factor = self.get_params(
-            self.brightness, self.contrast, self.saturation, self.hue
-        )
-
-        for fn_id in fn_idx:
-            if fn_id == 0 and brightness_factor is not None:
-                img = F.adjust_brightness(img, brightness_factor)
-            elif fn_id == 1 and contrast_factor is not None:
-                img = F.adjust_contrast(img, contrast_factor)
-            elif fn_id == 2 and saturation_factor is not None:
-                img = F.adjust_saturation(img, saturation_factor)
-            elif fn_id == 3 and hue_factor is not None:
-                img = F.adjust_hue(img, hue_factor)
-
-        return img
+        pass
 
     def __repr__(self) -> str:
         s = (
@@ -1368,16 +1273,7 @@ class RandomRotation(torch.nn.Module):
         Returns:
             PIL Image or Tensor: Rotated image.
         """
-        fill = self.fill
-        channels, _, _ = F.get_dimensions(img)
-        if isinstance(img, Tensor):
-            if isinstance(fill, (int, float)):
-                fill = [float(fill)] * channels
-            else:
-                fill = [float(f) for f in fill]
-        angle = self.get_params(self.degrees)
-
-        return F.rotate(img, angle, self.interpolation, self.expand, self.center, fill)
+        pass
 
     def __repr__(self) -> str:
         interpolate_str = self.interpolation.value
@@ -1522,19 +1418,7 @@ class RandomAffine(torch.nn.Module):
         Returns:
             PIL Image or Tensor: Affine transformed image.
         """
-        fill = self.fill
-        channels, height, width = F.get_dimensions(img)
-        if isinstance(img, Tensor):
-            if isinstance(fill, (int, float)):
-                fill = [float(fill)] * channels
-            else:
-                fill = [float(f) for f in fill]
-
-        img_size = [width, height]  # flip for keeping BC on get_params call
-
-        ret = self.get_params(self.degrees, self.translate, self.scale, self.shear, img_size)
-
-        return F.affine(img, *ret, interpolation=self.interpolation, fill=fill, center=self.center)
+        pass
 
     def __repr__(self) -> str:
         s = f"{self.__class__.__name__}(degrees={self.degrees}"
@@ -1578,7 +1462,7 @@ class Grayscale(torch.nn.Module):
         Returns:
             PIL Image or Tensor: Grayscaled image.
         """
-        return F.rgb_to_grayscale(img, num_output_channels=self.num_output_channels)
+        pass
 
     def __repr__(self) -> str:
         return f"{self.__class__.__name__}(num_output_channels={self.num_output_channels})"
@@ -1613,10 +1497,7 @@ class RandomGrayscale(torch.nn.Module):
         Returns:
             PIL Image or Tensor: Randomly grayscaled image.
         """
-        num_output_channels, _, _ = F.get_dimensions(img)
-        if torch.rand(1) < self.p:
-            return F.rgb_to_grayscale(img, num_output_channels=num_output_channels)
-        return img
+        pass
 
     def __repr__(self) -> str:
         return f"{self.__class__.__name__}(p={self.p})"
@@ -1724,27 +1605,7 @@ class RandomErasing(torch.nn.Module):
         Returns:
             img (Tensor): Erased Tensor image.
         """
-        if torch.rand(1) < self.p:
-
-            # cast self.value to script acceptable type
-            if isinstance(self.value, (int, float)):
-                value = [float(self.value)]
-            elif isinstance(self.value, str):
-                value = None
-            elif isinstance(self.value, (list, tuple)):
-                value = [float(v) for v in self.value]
-            else:
-                value = self.value
-
-            if value is not None and len(value) not in (1, img.shape[-3]):
-                raise ValueError(
-                    "If value is a sequence, it should have either a single value or "
-                    f"{img.shape[-3]} (number of input channels)"
-                )
-
-            x, y, h, w, v = self.get_params(img, scale=self.scale, ratio=self.ratio, value=value)
-            return F.erase(img, x, y, h, w, v, self.inplace)
-        return img
+        pass
 
     def __repr__(self) -> str:
         s = (
@@ -1816,8 +1677,7 @@ class GaussianBlur(torch.nn.Module):
         Returns:
             PIL Image or Tensor: Gaussian blurred image
         """
-        sigma = self.get_params(self.sigma[0], self.sigma[1])
-        return F.gaussian_blur(img, self.kernel_size, [sigma, sigma])
+        pass
 
     def __repr__(self) -> str:
         s = f"{self.__class__.__name__}(kernel_size={self.kernel_size}, sigma={self.sigma})"
@@ -1879,9 +1739,7 @@ class RandomInvert(torch.nn.Module):
         Returns:
             PIL Image or Tensor: Randomly color inverted image.
         """
-        if torch.rand(1).item() < self.p:
-            return F.invert(img)
-        return img
+        pass
 
     def __repr__(self) -> str:
         return f"{self.__class__.__name__}(p={self.p})"
@@ -1912,9 +1770,7 @@ class RandomPosterize(torch.nn.Module):
         Returns:
             PIL Image or Tensor: Randomly posterized image.
         """
-        if torch.rand(1).item() < self.p:
-            return F.posterize(img, self.bits)
-        return img
+        pass
 
     def __repr__(self) -> str:
         return f"{self.__class__.__name__}(bits={self.bits},p={self.p})"
@@ -1945,9 +1801,7 @@ class RandomSolarize(torch.nn.Module):
         Returns:
             PIL Image or Tensor: Randomly solarized image.
         """
-        if torch.rand(1).item() < self.p:
-            return F.solarize(img, self.threshold)
-        return img
+        pass
 
     def __repr__(self) -> str:
         return f"{self.__class__.__name__}(threshold={self.threshold},p={self.p})"
@@ -1978,9 +1832,7 @@ class RandomAdjustSharpness(torch.nn.Module):
         Returns:
             PIL Image or Tensor: Randomly sharpened image.
         """
-        if torch.rand(1).item() < self.p:
-            return F.adjust_sharpness(img, self.sharpness_factor)
-        return img
+        pass
 
     def __repr__(self) -> str:
         return f"{self.__class__.__name__}(sharpness_factor={self.sharpness_factor},p={self.p})"
@@ -2009,9 +1861,7 @@ class RandomAutocontrast(torch.nn.Module):
         Returns:
             PIL Image or Tensor: Randomly autocontrasted image.
         """
-        if torch.rand(1).item() < self.p:
-            return F.autocontrast(img)
-        return img
+        pass
 
     def __repr__(self) -> str:
         return f"{self.__class__.__name__}(p={self.p})"
@@ -2040,9 +1890,7 @@ class RandomEqualize(torch.nn.Module):
         Returns:
             PIL Image or Tensor: Randomly equalized image.
         """
-        if torch.rand(1).item() < self.p:
-            return F.equalize(img)
-        return img
+        pass
 
     def __repr__(self) -> str:
         return f"{self.__class__.__name__}(p={self.p})"
@@ -2150,9 +1998,7 @@ class ElasticTransform(torch.nn.Module):
         Returns:
             PIL Image or Tensor: Transformed image.
         """
-        _, height, width = F.get_dimensions(tensor)
-        displacement = self.get_params(self.alpha, self.sigma, [height, width])
-        return F.elastic_transform(tensor, displacement, self.interpolation, self.fill)
+        pass
 
     def __repr__(self):
         format_string = self.__class__.__name__

@@ -25,19 +25,6 @@ __all__ = [
 ]
 
 
-def channel_shuffle(x: Tensor, groups: int) -> Tensor:
-    batchsize, num_channels, height, width = x.size()
-    channels_per_group = num_channels // groups
-
-    # reshape
-    x = x.view(batchsize, groups, channels_per_group, height, width)
-
-    x = torch.transpose(x, 1, 2).contiguous()
-
-    # flatten
-    x = x.view(batchsize, num_channels, height, width)
-
-    return x
 
 
 class InvertedResidual(nn.Module):
@@ -83,22 +70,7 @@ class InvertedResidual(nn.Module):
             nn.ReLU(inplace=True),
         )
 
-    @staticmethod
-    def depthwise_conv(
-        i: int, o: int, kernel_size: int, stride: int = 1, padding: int = 0, bias: bool = False
-    ) -> nn.Conv2d:
-        return nn.Conv2d(i, o, kernel_size, stride, padding, bias=bias, groups=i)
 
-    def forward(self, x: Tensor) -> Tensor:
-        if self.stride == 1:
-            x1, x2 = x.chunk(2, dim=1)
-            out = torch.cat((x1, self.branch2(x2)), dim=1)
-        else:
-            out = torch.cat((self.branch1(x), self.branch2(x)), dim=1)
-
-        out = channel_shuffle(out, 2)
-
-        return out
 
 
 class ShuffleNetV2(nn.Module):
@@ -150,37 +122,9 @@ class ShuffleNetV2(nn.Module):
 
         self.fc = nn.Linear(output_channels, num_classes)
 
-    def _forward_impl(self, x: Tensor) -> Tensor:
-        # See note [TorchScript super()]
-        x = self.conv1(x)
-        x = self.maxpool(x)
-        x = self.stage2(x)
-        x = self.stage3(x)
-        x = self.stage4(x)
-        x = self.conv5(x)
-        x = x.mean([2, 3])  # globalpool
-        x = self.fc(x)
-        return x
-
-    def forward(self, x: Tensor) -> Tensor:
-        return self._forward_impl(x)
 
 
-def _shufflenetv2(
-    weights: Optional[WeightsEnum],
-    progress: bool,
-    *args: Any,
-    **kwargs: Any,
-) -> ShuffleNetV2:
-    if weights is not None:
-        _ovewrite_named_param(kwargs, "num_classes", len(weights.meta["categories"]))
 
-    model = ShuffleNetV2(*args, **kwargs)
-
-    if weights is not None:
-        model.load_state_dict(weights.get_state_dict(progress=progress, check_hash=True))
-
-    return model
 
 
 _COMMON_META = {
@@ -310,9 +254,7 @@ def shufflenet_v2_x0_5(
     .. autoclass:: torchvision.models.ShuffleNet_V2_X0_5_Weights
         :members:
     """
-    weights = ShuffleNet_V2_X0_5_Weights.verify(weights)
-
-    return _shufflenetv2(weights, progress, [4, 8, 4], [24, 48, 96, 192, 1024], **kwargs)
+    pass
 
 
 @register_model()
@@ -341,9 +283,7 @@ def shufflenet_v2_x1_0(
     .. autoclass:: torchvision.models.ShuffleNet_V2_X1_0_Weights
         :members:
     """
-    weights = ShuffleNet_V2_X1_0_Weights.verify(weights)
-
-    return _shufflenetv2(weights, progress, [4, 8, 4], [24, 116, 232, 464, 1024], **kwargs)
+    pass
 
 
 @register_model()
@@ -372,9 +312,7 @@ def shufflenet_v2_x1_5(
     .. autoclass:: torchvision.models.ShuffleNet_V2_X1_5_Weights
         :members:
     """
-    weights = ShuffleNet_V2_X1_5_Weights.verify(weights)
-
-    return _shufflenetv2(weights, progress, [4, 8, 4], [24, 176, 352, 704, 1024], **kwargs)
+    pass
 
 
 @register_model()
@@ -403,6 +341,4 @@ def shufflenet_v2_x2_0(
     .. autoclass:: torchvision.models.ShuffleNet_V2_X2_0_Weights
         :members:
     """
-    weights = ShuffleNet_V2_X2_0_Weights.verify(weights)
-
-    return _shufflenetv2(weights, progress, [4, 8, 4], [24, 244, 488, 976, 2048], **kwargs)
+    pass

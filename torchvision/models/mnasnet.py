@@ -56,42 +56,26 @@ class _InvertedResidual(nn.Module):
             nn.BatchNorm2d(out_ch, momentum=bn_momentum),
         )
 
-    def forward(self, input: Tensor) -> Tensor:
-        if self.apply_residual:
-            return self.layers(input) + input
-        else:
-            return self.layers(input)
 
 
 def _stack(
     in_ch: int, out_ch: int, kernel_size: int, stride: int, exp_factor: int, repeats: int, bn_momentum: float
 ) -> nn.Sequential:
     """Creates a stack of inverted residuals."""
-    if repeats < 1:
-        raise ValueError(f"repeats should be >= 1, instead got {repeats}")
-    # First one has no skip, because feature map size changes.
-    first = _InvertedResidual(in_ch, out_ch, kernel_size, stride, exp_factor, bn_momentum=bn_momentum)
-    remaining = []
-    for _ in range(1, repeats):
-        remaining.append(_InvertedResidual(out_ch, out_ch, kernel_size, 1, exp_factor, bn_momentum=bn_momentum))
-    return nn.Sequential(first, *remaining)
+    pass
 
 
 def _round_to_multiple_of(val: float, divisor: int, round_up_bias: float = 0.9) -> int:
     """Asymmetric rounding to make `val` divisible by `divisor`. With default
     bias, will round up, unless the number is no more than 10% greater than the
     smaller divisible value, i.e. (83, 8) -> 80, but (84, 8) -> 88."""
-    if not 0.0 < round_up_bias < 1.0:
-        raise ValueError(f"round_up_bias should be greater than 0.0 and smaller than 1.0 instead of {round_up_bias}")
-    new_val = max(divisor, int(val + divisor / 2) // divisor * divisor)
-    return new_val if new_val >= round_up_bias * val else new_val + divisor
+    pass
 
 
 def _get_depths(alpha: float) -> list[int]:
     """Scales tensor depths as in reference MobileNet code, prefers rounding up
     rather than down."""
-    depths = [32, 16, 24, 40, 80, 96, 192, 320]
-    return [_round_to_multiple_of(depth * alpha, 8) for depth in depths]
+    pass
 
 
 class MNASNet(torch.nn.Module):
@@ -155,60 +139,7 @@ class MNASNet(torch.nn.Module):
                 nn.init.kaiming_uniform_(m.weight, mode="fan_out", nonlinearity="sigmoid")
                 nn.init.zeros_(m.bias)
 
-    def forward(self, x: Tensor) -> Tensor:
-        x = self.layers(x)
-        # Equivalent to global avgpool and removing H and W dimensions.
-        x = x.mean([2, 3])
-        return self.classifier(x)
 
-    def _load_from_state_dict(
-        self,
-        state_dict: dict,
-        prefix: str,
-        local_metadata: dict,
-        strict: bool,
-        missing_keys: list[str],
-        unexpected_keys: list[str],
-        error_msgs: list[str],
-    ) -> None:
-        version = local_metadata.get("version", None)
-        if version not in [1, 2]:
-            raise ValueError(f"version should be set to 1 or 2 instead of {version}")
-
-        if version == 1 and not self.alpha == 1.0:
-            # In the initial version of the model (v1), stem was fixed-size.
-            # All other layer configurations were the same. This will patch
-            # the model so that it's identical to v1. Model with alpha 1.0 is
-            # unaffected.
-            depths = _get_depths(self.alpha)
-            v1_stem = [
-                nn.Conv2d(3, 32, 3, padding=1, stride=2, bias=False),
-                nn.BatchNorm2d(32, momentum=_BN_MOMENTUM),
-                nn.ReLU(inplace=True),
-                nn.Conv2d(32, 32, 3, padding=1, stride=1, groups=32, bias=False),
-                nn.BatchNorm2d(32, momentum=_BN_MOMENTUM),
-                nn.ReLU(inplace=True),
-                nn.Conv2d(32, 16, 1, padding=0, stride=1, bias=False),
-                nn.BatchNorm2d(16, momentum=_BN_MOMENTUM),
-                _stack(16, depths[2], 3, 2, 3, 3, _BN_MOMENTUM),
-            ]
-            for idx, layer in enumerate(v1_stem):
-                self.layers[idx] = layer
-
-            # The model is now identical to v1, and must be saved as such.
-            self._version = 1
-            warnings.warn(
-                "A new version of MNASNet model has been implemented. "
-                "Your checkpoint was saved using the previous version. "
-                "This checkpoint will load and work as before, but "
-                "you may want to upgrade by training a newer model or "
-                "transfer learning from an updated ImageNet checkpoint.",
-                UserWarning,
-            )
-
-        super()._load_from_state_dict(
-            state_dict, prefix, local_metadata, strict, missing_keys, unexpected_keys, error_msgs
-        )
 
 
 _COMMON_META = {
@@ -310,16 +241,6 @@ class MNASNet1_3_Weights(WeightsEnum):
     DEFAULT = IMAGENET1K_V1
 
 
-def _mnasnet(alpha: float, weights: Optional[WeightsEnum], progress: bool, **kwargs: Any) -> MNASNet:
-    if weights is not None:
-        _ovewrite_named_param(kwargs, "num_classes", len(weights.meta["categories"]))
-
-    model = MNASNet(alpha, **kwargs)
-
-    if weights:
-        model.load_state_dict(weights.get_state_dict(progress=progress, check_hash=True))
-
-    return model
 
 
 @register_model()
@@ -345,9 +266,7 @@ def mnasnet0_5(*, weights: Optional[MNASNet0_5_Weights] = None, progress: bool =
     .. autoclass:: torchvision.models.MNASNet0_5_Weights
         :members:
     """
-    weights = MNASNet0_5_Weights.verify(weights)
-
-    return _mnasnet(0.5, weights, progress, **kwargs)
+    pass
 
 
 @register_model()
@@ -373,9 +292,7 @@ def mnasnet0_75(*, weights: Optional[MNASNet0_75_Weights] = None, progress: bool
     .. autoclass:: torchvision.models.MNASNet0_75_Weights
         :members:
     """
-    weights = MNASNet0_75_Weights.verify(weights)
-
-    return _mnasnet(0.75, weights, progress, **kwargs)
+    pass
 
 
 @register_model()
@@ -401,9 +318,7 @@ def mnasnet1_0(*, weights: Optional[MNASNet1_0_Weights] = None, progress: bool =
     .. autoclass:: torchvision.models.MNASNet1_0_Weights
         :members:
     """
-    weights = MNASNet1_0_Weights.verify(weights)
-
-    return _mnasnet(1.0, weights, progress, **kwargs)
+    pass
 
 
 @register_model()
@@ -429,6 +344,4 @@ def mnasnet1_3(*, weights: Optional[MNASNet1_3_Weights] = None, progress: bool =
     .. autoclass:: torchvision.models.MNASNet1_3_Weights
         :members:
     """
-    weights = MNASNet1_3_Weights.verify(weights)
-
-    return _mnasnet(1.3, weights, progress, **kwargs)
+    pass

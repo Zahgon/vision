@@ -140,12 +140,6 @@ class ResBottleneckBlock(nn.Module):
         )
         self.activation = activation_layer(inplace=True)
 
-    def forward(self, x: Tensor) -> Tensor:
-        if self.proj is not None:
-            x = self.proj(x) + self.f(x)
-        else:
-            x = x + self.f(x)
-        return self.activation(x)
 
 
 class AnyStage(nn.Sequential):
@@ -230,50 +224,8 @@ class BlockParams:
         taking into account the skip connection and the final 1x1 convolutions.
         We use the fact that the output width is constant within a stage.
         """
+        pass
 
-        QUANT = 8
-        STRIDE = 2
-
-        if w_a < 0 or w_0 <= 0 or w_m <= 1 or w_0 % 8 != 0:
-            raise ValueError("Invalid RegNet settings")
-        # Compute the block widths. Each stage has one unique block width
-        widths_cont = torch.arange(depth) * w_a + w_0
-        block_capacity = torch.round(torch.log(widths_cont / w_0) / math.log(w_m))
-        block_widths = (torch.round(torch.divide(w_0 * torch.pow(w_m, block_capacity), QUANT)) * QUANT).int().tolist()
-        num_stages = len(set(block_widths))
-
-        # Convert to per stage parameters
-        split_helper = zip(
-            block_widths + [0],
-            [0] + block_widths,
-            block_widths + [0],
-            [0] + block_widths,
-        )
-        splits = [w != wp or r != rp for w, wp, r, rp in split_helper]
-
-        stage_widths = [w for w, t in zip(block_widths, splits[:-1]) if t]
-        stage_depths = torch.diff(torch.tensor([d for d, t in enumerate(splits) if t])).int().tolist()
-
-        strides = [STRIDE] * num_stages
-        bottleneck_multipliers = [bottleneck_multiplier] * num_stages
-        group_widths = [group_width] * num_stages
-
-        # Adjust the compatibility of stage widths and group widths
-        stage_widths, group_widths = cls._adjust_widths_groups_compatibilty(
-            stage_widths, bottleneck_multipliers, group_widths
-        )
-
-        return cls(
-            depths=stage_depths,
-            widths=stage_widths,
-            group_widths=group_widths,
-            bottleneck_multipliers=bottleneck_multipliers,
-            strides=strides,
-            se_ratio=se_ratio,
-        )
-
-    def _get_expanded_params(self):
-        return zip(self.widths, self.strides, self.depths, self.group_widths, self.bottleneck_multipliers)
 
     @staticmethod
     def _adjust_widths_groups_compatibilty(
@@ -283,14 +235,7 @@ class BlockParams:
         Adjusts the compatibility of widths and groups,
         depending on the bottleneck ratio.
         """
-        # Compute all widths for the current settings
-        widths = [int(w * b) for w, b in zip(stage_widths, bottleneck_ratios)]
-        group_widths_min = [min(g, w_bot) for g, w_bot in zip(group_widths, widths)]
-
-        # Compute the adjusted widths so that stage and group widths fit
-        ws_bot = [_make_divisible(w_bot, g) for w_bot, g in zip(widths, group_widths_min)]
-        stage_widths = [int(w_bot / b) for w_bot, b in zip(ws_bot, bottleneck_ratios)]
-        return stage_widths, group_widths_min
+        pass
 
 
 class RegNet(nn.Module):
@@ -373,33 +318,8 @@ class RegNet(nn.Module):
                 nn.init.normal_(m.weight, mean=0.0, std=0.01)
                 nn.init.zeros_(m.bias)
 
-    def forward(self, x: Tensor) -> Tensor:
-        x = self.stem(x)
-        x = self.trunk_output(x)
-
-        x = self.avgpool(x)
-        x = x.flatten(start_dim=1)
-        x = self.fc(x)
-
-        return x
 
 
-def _regnet(
-    block_params: BlockParams,
-    weights: Optional[WeightsEnum],
-    progress: bool,
-    **kwargs: Any,
-) -> RegNet:
-    if weights is not None:
-        _ovewrite_named_param(kwargs, "num_classes", len(weights.meta["categories"]))
-
-    norm_layer = kwargs.pop("norm_layer", partial(nn.BatchNorm2d, eps=1e-05, momentum=0.1))
-    model = RegNet(block_params, norm_layer=norm_layer, **kwargs)
-
-    if weights is not None:
-        model.load_state_dict(weights.get_state_dict(progress=progress, check_hash=True))
-
-    return model
 
 
 _COMMON_META: dict[str, Any] = {
@@ -1189,10 +1109,7 @@ def regnet_y_400mf(*, weights: Optional[RegNet_Y_400MF_Weights] = None, progress
     .. autoclass:: torchvision.models.RegNet_Y_400MF_Weights
         :members:
     """
-    weights = RegNet_Y_400MF_Weights.verify(weights)
-
-    params = BlockParams.from_init_params(depth=16, w_0=48, w_a=27.89, w_m=2.09, group_width=8, se_ratio=0.25, **kwargs)
-    return _regnet(params, weights, progress, **kwargs)
+    pass
 
 
 @register_model()
@@ -1215,10 +1132,7 @@ def regnet_y_800mf(*, weights: Optional[RegNet_Y_800MF_Weights] = None, progress
     .. autoclass:: torchvision.models.RegNet_Y_800MF_Weights
         :members:
     """
-    weights = RegNet_Y_800MF_Weights.verify(weights)
-
-    params = BlockParams.from_init_params(depth=14, w_0=56, w_a=38.84, w_m=2.4, group_width=16, se_ratio=0.25, **kwargs)
-    return _regnet(params, weights, progress, **kwargs)
+    pass
 
 
 @register_model()
@@ -1241,12 +1155,7 @@ def regnet_y_1_6gf(*, weights: Optional[RegNet_Y_1_6GF_Weights] = None, progress
     .. autoclass:: torchvision.models.RegNet_Y_1_6GF_Weights
         :members:
     """
-    weights = RegNet_Y_1_6GF_Weights.verify(weights)
-
-    params = BlockParams.from_init_params(
-        depth=27, w_0=48, w_a=20.71, w_m=2.65, group_width=24, se_ratio=0.25, **kwargs
-    )
-    return _regnet(params, weights, progress, **kwargs)
+    pass
 
 
 @register_model()
@@ -1269,12 +1178,7 @@ def regnet_y_3_2gf(*, weights: Optional[RegNet_Y_3_2GF_Weights] = None, progress
     .. autoclass:: torchvision.models.RegNet_Y_3_2GF_Weights
         :members:
     """
-    weights = RegNet_Y_3_2GF_Weights.verify(weights)
-
-    params = BlockParams.from_init_params(
-        depth=21, w_0=80, w_a=42.63, w_m=2.66, group_width=24, se_ratio=0.25, **kwargs
-    )
-    return _regnet(params, weights, progress, **kwargs)
+    pass
 
 
 @register_model()
@@ -1297,12 +1201,7 @@ def regnet_y_8gf(*, weights: Optional[RegNet_Y_8GF_Weights] = None, progress: bo
     .. autoclass:: torchvision.models.RegNet_Y_8GF_Weights
         :members:
     """
-    weights = RegNet_Y_8GF_Weights.verify(weights)
-
-    params = BlockParams.from_init_params(
-        depth=17, w_0=192, w_a=76.82, w_m=2.19, group_width=56, se_ratio=0.25, **kwargs
-    )
-    return _regnet(params, weights, progress, **kwargs)
+    pass
 
 
 @register_model()
@@ -1325,12 +1224,7 @@ def regnet_y_16gf(*, weights: Optional[RegNet_Y_16GF_Weights] = None, progress: 
     .. autoclass:: torchvision.models.RegNet_Y_16GF_Weights
         :members:
     """
-    weights = RegNet_Y_16GF_Weights.verify(weights)
-
-    params = BlockParams.from_init_params(
-        depth=18, w_0=200, w_a=106.23, w_m=2.48, group_width=112, se_ratio=0.25, **kwargs
-    )
-    return _regnet(params, weights, progress, **kwargs)
+    pass
 
 
 @register_model()
@@ -1353,12 +1247,7 @@ def regnet_y_32gf(*, weights: Optional[RegNet_Y_32GF_Weights] = None, progress: 
     .. autoclass:: torchvision.models.RegNet_Y_32GF_Weights
         :members:
     """
-    weights = RegNet_Y_32GF_Weights.verify(weights)
-
-    params = BlockParams.from_init_params(
-        depth=20, w_0=232, w_a=115.89, w_m=2.53, group_width=232, se_ratio=0.25, **kwargs
-    )
-    return _regnet(params, weights, progress, **kwargs)
+    pass
 
 
 @register_model()
@@ -1381,12 +1270,7 @@ def regnet_y_128gf(*, weights: Optional[RegNet_Y_128GF_Weights] = None, progress
     .. autoclass:: torchvision.models.RegNet_Y_128GF_Weights
         :members:
     """
-    weights = RegNet_Y_128GF_Weights.verify(weights)
-
-    params = BlockParams.from_init_params(
-        depth=27, w_0=456, w_a=160.83, w_m=2.52, group_width=264, se_ratio=0.25, **kwargs
-    )
-    return _regnet(params, weights, progress, **kwargs)
+    pass
 
 
 @register_model()
@@ -1409,10 +1293,7 @@ def regnet_x_400mf(*, weights: Optional[RegNet_X_400MF_Weights] = None, progress
     .. autoclass:: torchvision.models.RegNet_X_400MF_Weights
         :members:
     """
-    weights = RegNet_X_400MF_Weights.verify(weights)
-
-    params = BlockParams.from_init_params(depth=22, w_0=24, w_a=24.48, w_m=2.54, group_width=16, **kwargs)
-    return _regnet(params, weights, progress, **kwargs)
+    pass
 
 
 @register_model()
@@ -1435,10 +1316,7 @@ def regnet_x_800mf(*, weights: Optional[RegNet_X_800MF_Weights] = None, progress
     .. autoclass:: torchvision.models.RegNet_X_800MF_Weights
         :members:
     """
-    weights = RegNet_X_800MF_Weights.verify(weights)
-
-    params = BlockParams.from_init_params(depth=16, w_0=56, w_a=35.73, w_m=2.28, group_width=16, **kwargs)
-    return _regnet(params, weights, progress, **kwargs)
+    pass
 
 
 @register_model()
@@ -1461,10 +1339,7 @@ def regnet_x_1_6gf(*, weights: Optional[RegNet_X_1_6GF_Weights] = None, progress
     .. autoclass:: torchvision.models.RegNet_X_1_6GF_Weights
         :members:
     """
-    weights = RegNet_X_1_6GF_Weights.verify(weights)
-
-    params = BlockParams.from_init_params(depth=18, w_0=80, w_a=34.01, w_m=2.25, group_width=24, **kwargs)
-    return _regnet(params, weights, progress, **kwargs)
+    pass
 
 
 @register_model()
@@ -1487,10 +1362,7 @@ def regnet_x_3_2gf(*, weights: Optional[RegNet_X_3_2GF_Weights] = None, progress
     .. autoclass:: torchvision.models.RegNet_X_3_2GF_Weights
         :members:
     """
-    weights = RegNet_X_3_2GF_Weights.verify(weights)
-
-    params = BlockParams.from_init_params(depth=25, w_0=88, w_a=26.31, w_m=2.25, group_width=48, **kwargs)
-    return _regnet(params, weights, progress, **kwargs)
+    pass
 
 
 @register_model()
@@ -1513,10 +1385,7 @@ def regnet_x_8gf(*, weights: Optional[RegNet_X_8GF_Weights] = None, progress: bo
     .. autoclass:: torchvision.models.RegNet_X_8GF_Weights
         :members:
     """
-    weights = RegNet_X_8GF_Weights.verify(weights)
-
-    params = BlockParams.from_init_params(depth=23, w_0=80, w_a=49.56, w_m=2.88, group_width=120, **kwargs)
-    return _regnet(params, weights, progress, **kwargs)
+    pass
 
 
 @register_model()
@@ -1539,10 +1408,7 @@ def regnet_x_16gf(*, weights: Optional[RegNet_X_16GF_Weights] = None, progress: 
     .. autoclass:: torchvision.models.RegNet_X_16GF_Weights
         :members:
     """
-    weights = RegNet_X_16GF_Weights.verify(weights)
-
-    params = BlockParams.from_init_params(depth=22, w_0=216, w_a=55.59, w_m=2.1, group_width=128, **kwargs)
-    return _regnet(params, weights, progress, **kwargs)
+    pass
 
 
 @register_model()
@@ -1565,7 +1431,4 @@ def regnet_x_32gf(*, weights: Optional[RegNet_X_32GF_Weights] = None, progress: 
     .. autoclass:: torchvision.models.RegNet_X_32GF_Weights
         :members:
     """
-    weights = RegNet_X_32GF_Weights.verify(weights)
-
-    params = BlockParams.from_init_params(depth=23, w_0=320, w_a=69.86, w_m=2.0, group_width=168, **kwargs)
-    return _regnet(params, weights, progress, **kwargs)
+    pass

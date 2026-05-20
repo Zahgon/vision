@@ -146,8 +146,6 @@ class Caltech101(VisionDataset):
         shutil.rmtree(gzip_folder)
         os.remove(os.path.join(self.root, "caltech-101.zip"))
 
-    def extra_repr(self) -> str:
-        return "Target type: {target_type}".format(**self.__dict__)
 
 
 class Caltech256(VisionDataset):

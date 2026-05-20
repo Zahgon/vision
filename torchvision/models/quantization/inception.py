@@ -28,11 +28,6 @@ class QuantizableBasicConv2d(inception_module.BasicConv2d):
         super().__init__(*args, **kwargs)
         self.relu = nn.ReLU()
 
-    def forward(self, x: Tensor) -> Tensor:
-        x = self.conv(x)
-        x = self.bn(x)
-        x = self.relu(x)
-        return x
 
     def fuse_model(self, is_qat: Optional[bool] = None) -> None:
         _fuse_modules(self, ["conv", "bn", "relu"], is_qat, inplace=True)
@@ -44,9 +39,6 @@ class QuantizableInceptionA(inception_module.InceptionA):
         super().__init__(*args, conv_block=QuantizableBasicConv2d, **kwargs)  # type: ignore[misc]
         self.myop = nn.quantized.FloatFunctional()
 
-    def forward(self, x: Tensor) -> Tensor:
-        outputs = self._forward(x)
-        return self.myop.cat(outputs, 1)
 
 
 class QuantizableInceptionB(inception_module.InceptionB):
@@ -55,9 +47,6 @@ class QuantizableInceptionB(inception_module.InceptionB):
         super().__init__(*args, conv_block=QuantizableBasicConv2d, **kwargs)  # type: ignore[misc]
         self.myop = nn.quantized.FloatFunctional()
 
-    def forward(self, x: Tensor) -> Tensor:
-        outputs = self._forward(x)
-        return self.myop.cat(outputs, 1)
 
 
 class QuantizableInceptionC(inception_module.InceptionC):
@@ -66,9 +55,6 @@ class QuantizableInceptionC(inception_module.InceptionC):
         super().__init__(*args, conv_block=QuantizableBasicConv2d, **kwargs)  # type: ignore[misc]
         self.myop = nn.quantized.FloatFunctional()
 
-    def forward(self, x: Tensor) -> Tensor:
-        outputs = self._forward(x)
-        return self.myop.cat(outputs, 1)
 
 
 class QuantizableInceptionD(inception_module.InceptionD):
@@ -77,9 +63,6 @@ class QuantizableInceptionD(inception_module.InceptionD):
         super().__init__(*args, conv_block=QuantizableBasicConv2d, **kwargs)  # type: ignore[misc]
         self.myop = nn.quantized.FloatFunctional()
 
-    def forward(self, x: Tensor) -> Tensor:
-        outputs = self._forward(x)
-        return self.myop.cat(outputs, 1)
 
 
 class QuantizableInceptionE(inception_module.InceptionE):
@@ -90,30 +73,7 @@ class QuantizableInceptionE(inception_module.InceptionE):
         self.myop2 = nn.quantized.FloatFunctional()
         self.myop3 = nn.quantized.FloatFunctional()
 
-    def _forward(self, x: Tensor) -> list[Tensor]:
-        branch1x1 = self.branch1x1(x)
 
-        branch3x3 = self.branch3x3_1(x)
-        branch3x3 = [self.branch3x3_2a(branch3x3), self.branch3x3_2b(branch3x3)]
-        branch3x3 = self.myop1.cat(branch3x3, 1)
-
-        branch3x3dbl = self.branch3x3dbl_1(x)
-        branch3x3dbl = self.branch3x3dbl_2(branch3x3dbl)
-        branch3x3dbl = [
-            self.branch3x3dbl_3a(branch3x3dbl),
-            self.branch3x3dbl_3b(branch3x3dbl),
-        ]
-        branch3x3dbl = self.myop2.cat(branch3x3dbl, 1)
-
-        branch_pool = F.avg_pool2d(x, kernel_size=3, stride=1, padding=1)
-        branch_pool = self.branch_pool(branch_pool)
-
-        outputs = [branch1x1, branch3x3, branch3x3dbl, branch_pool]
-        return outputs
-
-    def forward(self, x: Tensor) -> Tensor:
-        outputs = self._forward(x)
-        return self.myop3.cat(outputs, 1)
 
 
 class QuantizableInceptionAux(inception_module.InceptionAux):
@@ -140,18 +100,6 @@ class QuantizableInception3(inception_module.Inception3):
         self.quant = torch.ao.quantization.QuantStub()
         self.dequant = torch.ao.quantization.DeQuantStub()
 
-    def forward(self, x: Tensor) -> InceptionOutputs:
-        x = self._transform_input(x)
-        x = self.quant(x)
-        x, aux = self._forward(x)
-        x = self.dequant(x)
-        aux_defined = self.training and self.aux_logits
-        if torch.jit.is_scripting():
-            if not aux_defined:
-                warnings.warn("Scripted QuantizableInception3 always returns QuantizableInception3 Tuple")
-            return InceptionOutputs(x, aux)
-        else:
-            return self.eager_outputs(x, aux)
 
     def fuse_model(self, is_qat: Optional[bool] = None) -> None:
         r"""Fuse conv/bn/relu modules in inception model
@@ -246,30 +194,4 @@ def inception_v3(
         :members:
         :noindex:
     """
-    weights = (Inception_V3_QuantizedWeights if quantize else Inception_V3_Weights).verify(weights)
-
-    original_aux_logits = kwargs.get("aux_logits", False)
-    if weights is not None:
-        if "transform_input" not in kwargs:
-            _ovewrite_named_param(kwargs, "transform_input", True)
-        _ovewrite_named_param(kwargs, "aux_logits", True)
-        _ovewrite_named_param(kwargs, "num_classes", len(weights.meta["categories"]))
-        if "backend" in weights.meta:
-            _ovewrite_named_param(kwargs, "backend", weights.meta["backend"])
-    backend = kwargs.pop("backend", "fbgemm")
-
-    model = QuantizableInception3(**kwargs)
-    _replace_relu(model)
-    if quantize:
-        quantize_model(model, backend)
-
-    if weights is not None:
-        if quantize and not original_aux_logits:
-            model.aux_logits = False
-            model.AuxLogits = None
-        model.load_state_dict(weights.get_state_dict(progress=progress, check_hash=True))
-        if not quantize and not original_aux_logits:
-            model.aux_logits = False
-            model.AuxLogits = None
-
-    return model
+    pass

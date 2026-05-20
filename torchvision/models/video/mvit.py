@@ -36,26 +36,10 @@ class MSBlockConfig:
     stride_kv: list[int]
 
 
-def _prod(s: Sequence[int]) -> int:
-    product = 1
-    for v in s:
-        product *= v
-    return product
 
 
-def _unsqueeze(x: torch.Tensor, target_dim: int, expand_dim: int) -> tuple[torch.Tensor, int]:
-    tensor_dim = x.dim()
-    if tensor_dim == target_dim - 1:
-        x = x.unsqueeze(expand_dim)
-    elif tensor_dim != target_dim:
-        raise ValueError(f"Unsupported input dimension {x.shape}")
-    return x, tensor_dim
 
 
-def _squeeze(x: torch.Tensor, target_dim: int, expand_dim: int, tensor_dim: int) -> torch.Tensor:
-    if tensor_dim == target_dim - 1:
-        x = x.squeeze(expand_dim)
-    return x
 
 
 torch.fx.wrap("_unsqueeze")
@@ -80,113 +64,12 @@ class Pool(nn.Module):
         self.norm_act = nn.Sequential(*layers) if layers else None
         self.norm_before_pool = norm_before_pool
 
-    def forward(self, x: torch.Tensor, thw: tuple[int, int, int]) -> tuple[torch.Tensor, tuple[int, int, int]]:
-        x, tensor_dim = _unsqueeze(x, 4, 1)
-
-        # Separate the class token and reshape the input
-        class_token, x = torch.tensor_split(x, indices=(1,), dim=2)
-        x = x.transpose(2, 3)
-        B, N, C = x.shape[:3]
-        x = x.reshape((B * N, C) + thw).contiguous()
-
-        # normalizing prior pooling is useful when we use BN which can be absorbed to speed up inference
-        if self.norm_before_pool and self.norm_act is not None:
-            x = self.norm_act(x)
-
-        # apply the pool on the input and add back the token
-        x = self.pool(x)
-        T, H, W = x.shape[2:]
-        x = x.reshape(B, N, C, -1).transpose(2, 3)
-        x = torch.cat((class_token, x), dim=2)
-
-        if not self.norm_before_pool and self.norm_act is not None:
-            x = self.norm_act(x)
-
-        x = _squeeze(x, 4, 1, tensor_dim)
-        return x, (T, H, W)
 
 
-def _interpolate(embedding: torch.Tensor, d: int) -> torch.Tensor:
-    if embedding.shape[0] == d:
-        return embedding
-
-    return (
-        nn.functional.interpolate(
-            embedding.permute(1, 0).unsqueeze(0),
-            size=d,
-            mode="linear",
-        )
-        .squeeze(0)
-        .permute(1, 0)
-    )
 
 
-def _add_rel_pos(
-    attn: torch.Tensor,
-    q: torch.Tensor,
-    q_thw: tuple[int, int, int],
-    k_thw: tuple[int, int, int],
-    rel_pos_h: torch.Tensor,
-    rel_pos_w: torch.Tensor,
-    rel_pos_t: torch.Tensor,
-) -> torch.Tensor:
-    # Modified code from: https://github.com/facebookresearch/SlowFast/commit/1aebd71a2efad823d52b827a3deaf15a56cf4932
-    q_t, q_h, q_w = q_thw
-    k_t, k_h, k_w = k_thw
-    dh = int(2 * max(q_h, k_h) - 1)
-    dw = int(2 * max(q_w, k_w) - 1)
-    dt = int(2 * max(q_t, k_t) - 1)
-
-    # Scale up rel pos if shapes for q and k are different.
-    q_h_ratio = max(k_h / q_h, 1.0)
-    k_h_ratio = max(q_h / k_h, 1.0)
-    dist_h = torch.arange(q_h)[:, None] * q_h_ratio - (torch.arange(k_h)[None, :] + (1.0 - k_h)) * k_h_ratio
-    q_w_ratio = max(k_w / q_w, 1.0)
-    k_w_ratio = max(q_w / k_w, 1.0)
-    dist_w = torch.arange(q_w)[:, None] * q_w_ratio - (torch.arange(k_w)[None, :] + (1.0 - k_w)) * k_w_ratio
-    q_t_ratio = max(k_t / q_t, 1.0)
-    k_t_ratio = max(q_t / k_t, 1.0)
-    dist_t = torch.arange(q_t)[:, None] * q_t_ratio - (torch.arange(k_t)[None, :] + (1.0 - k_t)) * k_t_ratio
-
-    # Interpolate rel pos if needed.
-    rel_pos_h = _interpolate(rel_pos_h, dh)
-    rel_pos_w = _interpolate(rel_pos_w, dw)
-    rel_pos_t = _interpolate(rel_pos_t, dt)
-    Rh = rel_pos_h[dist_h.long()]
-    Rw = rel_pos_w[dist_w.long()]
-    Rt = rel_pos_t[dist_t.long()]
-
-    B, n_head, _, dim = q.shape
-
-    r_q = q[:, :, 1:].reshape(B, n_head, q_t, q_h, q_w, dim)
-    rel_h_q = torch.einsum("bythwc,hkc->bythwk", r_q, Rh)  # [B, H, q_t, qh, qw, k_h]
-    rel_w_q = torch.einsum("bythwc,wkc->bythwk", r_q, Rw)  # [B, H, q_t, qh, qw, k_w]
-    # [B, H, q_t, q_h, q_w, dim] -> [q_t, B, H, q_h, q_w, dim] -> [q_t, B*H*q_h*q_w, dim]
-    r_q = r_q.permute(2, 0, 1, 3, 4, 5).reshape(q_t, B * n_head * q_h * q_w, dim)
-    # [q_t, B*H*q_h*q_w, dim] * [q_t, dim, k_t] = [q_t, B*H*q_h*q_w, k_t] -> [B*H*q_h*q_w, q_t, k_t]
-    rel_q_t = torch.matmul(r_q, Rt.transpose(1, 2)).transpose(0, 1)
-    # [B*H*q_h*q_w, q_t, k_t] -> [B, H, q_t, q_h, q_w, k_t]
-    rel_q_t = rel_q_t.view(B, n_head, q_h, q_w, q_t, k_t).permute(0, 1, 4, 2, 3, 5)
-
-    # Combine rel pos.
-    rel_pos = (
-        rel_h_q[:, :, :, :, :, None, :, None]
-        + rel_w_q[:, :, :, :, :, None, None, :]
-        + rel_q_t[:, :, :, :, :, :, None, None]
-    ).reshape(B, n_head, q_t * q_h * q_w, k_t * k_h * k_w)
-
-    # Add it to attention
-    attn[:, :, 1:, 1:] += rel_pos
-
-    return attn
 
 
-def _add_shortcut(x: torch.Tensor, shortcut: torch.Tensor, residual_with_cls_embed: bool):
-    if residual_with_cls_embed:
-        x.add_(shortcut)
-    else:
-        x[:, :, 1:, :] += shortcut[:, :, 1:, :]
-    return x
 
 
 torch.fx.wrap("_add_rel_pos")
@@ -286,39 +169,6 @@ class MultiscaleAttention(nn.Module):
             nn.init.trunc_normal_(self.rel_pos_w, std=0.02)
             nn.init.trunc_normal_(self.rel_pos_t, std=0.02)
 
-    def forward(self, x: torch.Tensor, thw: tuple[int, int, int]) -> tuple[torch.Tensor, tuple[int, int, int]]:
-        B, N, C = x.shape
-        q, k, v = self.qkv(x).reshape(B, N, 3, self.num_heads, self.head_dim).transpose(1, 3).unbind(dim=2)
-
-        if self.pool_k is not None:
-            k, k_thw = self.pool_k(k, thw)
-        else:
-            k_thw = thw
-        if self.pool_v is not None:
-            v = self.pool_v(v, thw)[0]
-        if self.pool_q is not None:
-            q, thw = self.pool_q(q, thw)
-
-        attn = torch.matmul(self.scaler * q, k.transpose(2, 3))
-        if self.rel_pos_h is not None and self.rel_pos_w is not None and self.rel_pos_t is not None:
-            attn = _add_rel_pos(
-                attn,
-                q,
-                thw,
-                k_thw,
-                self.rel_pos_h,
-                self.rel_pos_w,
-                self.rel_pos_t,
-            )
-        attn = attn.softmax(dim=-1)
-
-        x = torch.matmul(attn, v)
-        if self.residual_pool:
-            _add_shortcut(x, q, self.residual_with_cls_embed)
-        x = x.transpose(1, 2).reshape(B, -1, self.output_dim)
-        x = self.project(x)
-
-        return x, thw
 
 
 class MultiscaleBlock(nn.Module):
@@ -380,17 +230,6 @@ class MultiscaleBlock(nn.Module):
         if cnf.input_channels != cnf.output_channels:
             self.project = nn.Linear(cnf.input_channels, cnf.output_channels)
 
-    def forward(self, x: torch.Tensor, thw: tuple[int, int, int]) -> tuple[torch.Tensor, tuple[int, int, int]]:
-        x_norm1 = self.norm1(x.transpose(1, 2)).transpose(1, 2) if self.needs_transposal else self.norm1(x)
-        x_attn, thw_new = self.attn(x_norm1, thw)
-        x = x if self.project is None or not self.proj_after_attn else self.project(x_norm1)
-        x_skip = x if self.pool_skip is None else self.pool_skip(x, thw)[0]
-        x = x_skip + self.stochastic_depth(x_attn)
-
-        x_norm2 = self.norm2(x.transpose(1, 2)).transpose(1, 2) if self.needs_transposal else self.norm2(x)
-        x_proj = x if self.project is None or self.proj_after_attn else self.project(x_norm2)
-
-        return x_proj + self.stochastic_depth(self.mlp(x_norm2)), thw_new
 
 
 class PositionalEncoding(nn.Module):
@@ -408,18 +247,6 @@ class PositionalEncoding(nn.Module):
             self.temporal_pos = nn.Parameter(torch.zeros(self.temporal_size, embed_size))
             self.class_pos = nn.Parameter(torch.zeros(embed_size))
 
-    def forward(self, x: torch.Tensor) -> torch.Tensor:
-        class_token = self.class_token.expand(x.size(0), -1).unsqueeze(1)
-        x = torch.cat((class_token, x), dim=1)
-
-        if self.spatial_pos is not None and self.temporal_pos is not None and self.class_pos is not None:
-            hw_size, embed_size = self.spatial_pos.shape
-            pos_embedding = torch.repeat_interleave(self.temporal_pos, hw_size, dim=0)
-            pos_embedding.add_(self.spatial_pos.unsqueeze(0).expand(self.temporal_size, -1, -1).reshape(-1, embed_size))
-            pos_embedding = torch.cat((self.class_pos.unsqueeze(0), pos_embedding), dim=0).unsqueeze(0)
-            x.add_(pos_embedding)
-
-        return x
 
 
 class MViT(nn.Module):
@@ -543,60 +370,8 @@ class MViT(nn.Module):
                 for weights in m.parameters():
                     nn.init.trunc_normal_(weights, std=0.02)
 
-    def forward(self, x: torch.Tensor) -> torch.Tensor:
-        # Convert if necessary (B, C, H, W) -> (B, C, 1, H, W)
-        x = _unsqueeze(x, 5, 2)[0]
-        # patchify and reshape: (B, C, T, H, W) -> (B, embed_channels[0], T', H', W') -> (B, THW', embed_channels[0])
-        x = self.conv_proj(x)
-        x = x.flatten(2).transpose(1, 2)
-
-        # add positional encoding
-        x = self.pos_encoding(x)
-
-        # pass patches through the encoder
-        thw = (self.pos_encoding.temporal_size,) + self.pos_encoding.spatial_size
-        for block in self.blocks:
-            x, thw = block(x, thw)
-        x = self.norm(x)
-
-        # classifier "token" as used by standard language architectures
-        x = x[:, 0]
-        x = self.head(x)
-
-        return x
 
 
-def _mvit(
-    block_setting: list[MSBlockConfig],
-    stochastic_depth_prob: float,
-    weights: Optional[WeightsEnum],
-    progress: bool,
-    **kwargs: Any,
-) -> MViT:
-    if weights is not None:
-        _ovewrite_named_param(kwargs, "num_classes", len(weights.meta["categories"]))
-        assert weights.meta["min_size"][0] == weights.meta["min_size"][1]
-        _ovewrite_named_param(kwargs, "spatial_size", weights.meta["min_size"])
-        _ovewrite_named_param(kwargs, "temporal_size", weights.meta["min_temporal_size"])
-    spatial_size = kwargs.pop("spatial_size", (224, 224))
-    temporal_size = kwargs.pop("temporal_size", 16)
-
-    model = MViT(
-        spatial_size=spatial_size,
-        temporal_size=temporal_size,
-        block_setting=block_setting,
-        residual_pool=kwargs.pop("residual_pool", False),
-        residual_with_cls_embed=kwargs.pop("residual_with_cls_embed", True),
-        rel_pos_embed=kwargs.pop("rel_pos_embed", False),
-        proj_after_attn=kwargs.pop("proj_after_attn", False),
-        stochastic_depth_prob=stochastic_depth_prob,
-        **kwargs,
-    )
-
-    if weights is not None:
-        model.load_state_dict(weights.get_state_dict(progress=progress, check_hash=True))
-
-    return model
 
 
 class MViT_V1_B_Weights(WeightsEnum):
@@ -690,77 +465,7 @@ def mvit_v1_b(*, weights: Optional[MViT_V1_B_Weights] = None, progress: bool = T
     .. autoclass:: torchvision.models.video.MViT_V1_B_Weights
         :members:
     """
-    weights = MViT_V1_B_Weights.verify(weights)
-
-    config: dict[str, list] = {
-        "num_heads": [1, 2, 2, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 8, 8],
-        "input_channels": [96, 192, 192, 384, 384, 384, 384, 384, 384, 384, 384, 384, 384, 384, 768, 768],
-        "output_channels": [192, 192, 384, 384, 384, 384, 384, 384, 384, 384, 384, 384, 384, 768, 768, 768],
-        "kernel_q": [[], [3, 3, 3], [], [3, 3, 3], [], [], [], [], [], [], [], [], [], [], [3, 3, 3], []],
-        "kernel_kv": [
-            [3, 3, 3],
-            [3, 3, 3],
-            [3, 3, 3],
-            [3, 3, 3],
-            [3, 3, 3],
-            [3, 3, 3],
-            [3, 3, 3],
-            [3, 3, 3],
-            [3, 3, 3],
-            [3, 3, 3],
-            [3, 3, 3],
-            [3, 3, 3],
-            [3, 3, 3],
-            [3, 3, 3],
-            [3, 3, 3],
-            [3, 3, 3],
-        ],
-        "stride_q": [[], [1, 2, 2], [], [1, 2, 2], [], [], [], [], [], [], [], [], [], [], [1, 2, 2], []],
-        "stride_kv": [
-            [1, 8, 8],
-            [1, 4, 4],
-            [1, 4, 4],
-            [1, 2, 2],
-            [1, 2, 2],
-            [1, 2, 2],
-            [1, 2, 2],
-            [1, 2, 2],
-            [1, 2, 2],
-            [1, 2, 2],
-            [1, 2, 2],
-            [1, 2, 2],
-            [1, 2, 2],
-            [1, 2, 2],
-            [1, 1, 1],
-            [1, 1, 1],
-        ],
-    }
-
-    block_setting = []
-    for i in range(len(config["num_heads"])):
-        block_setting.append(
-            MSBlockConfig(
-                num_heads=config["num_heads"][i],
-                input_channels=config["input_channels"][i],
-                output_channels=config["output_channels"][i],
-                kernel_q=config["kernel_q"][i],
-                kernel_kv=config["kernel_kv"][i],
-                stride_q=config["stride_q"][i],
-                stride_kv=config["stride_kv"][i],
-            )
-        )
-
-    return _mvit(
-        spatial_size=(224, 224),
-        temporal_size=16,
-        block_setting=block_setting,
-        residual_pool=False,
-        residual_with_cls_embed=False,
-        stochastic_depth_prob=kwargs.pop("stochastic_depth_prob", 0.2),
-        weights=weights,
-        progress=progress,
-        **kwargs,
-    )
+    pass
 
 
 @register_model()
@@ -789,110 +494,4 @@ def mvit_v2_s(*, weights: Optional[MViT_V2_S_Weights] = None, progress: bool = T
     .. autoclass:: torchvision.models.video.MViT_V2_S_Weights
             :members:
     """
-    weights = MViT_V2_S_Weights.verify(weights)
-
-    config: dict[str, list] = {
-        "num_heads": [1, 2, 2, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 8, 8],
-        "input_channels": [96, 96, 192, 192, 384, 384, 384, 384, 384, 384, 384, 384, 384, 384, 384, 768],
-        "output_channels": [96, 192, 192, 384, 384, 384, 384, 384, 384, 384, 384, 384, 384, 384, 768, 768],
-        "kernel_q": [
-            [3, 3, 3],
-            [3, 3, 3],
-            [3, 3, 3],
-            [3, 3, 3],
-            [3, 3, 3],
-            [3, 3, 3],
-            [3, 3, 3],
-            [3, 3, 3],
-            [3, 3, 3],
-            [3, 3, 3],
-            [3, 3, 3],
-            [3, 3, 3],
-            [3, 3, 3],
-            [3, 3, 3],
-            [3, 3, 3],
-            [3, 3, 3],
-        ],
-        "kernel_kv": [
-            [3, 3, 3],
-            [3, 3, 3],
-            [3, 3, 3],
-            [3, 3, 3],
-            [3, 3, 3],
-            [3, 3, 3],
-            [3, 3, 3],
-            [3, 3, 3],
-            [3, 3, 3],
-            [3, 3, 3],
-            [3, 3, 3],
-            [3, 3, 3],
-            [3, 3, 3],
-            [3, 3, 3],
-            [3, 3, 3],
-            [3, 3, 3],
-        ],
-        "stride_q": [
-            [1, 1, 1],
-            [1, 2, 2],
-            [1, 1, 1],
-            [1, 2, 2],
-            [1, 1, 1],
-            [1, 1, 1],
-            [1, 1, 1],
-            [1, 1, 1],
-            [1, 1, 1],
-            [1, 1, 1],
-            [1, 1, 1],
-            [1, 1, 1],
-            [1, 1, 1],
-            [1, 1, 1],
-            [1, 2, 2],
-            [1, 1, 1],
-        ],
-        "stride_kv": [
-            [1, 8, 8],
-            [1, 4, 4],
-            [1, 4, 4],
-            [1, 2, 2],
-            [1, 2, 2],
-            [1, 2, 2],
-            [1, 2, 2],
-            [1, 2, 2],
-            [1, 2, 2],
-            [1, 2, 2],
-            [1, 2, 2],
-            [1, 2, 2],
-            [1, 2, 2],
-            [1, 2, 2],
-            [1, 1, 1],
-            [1, 1, 1],
-        ],
-    }
-
-    block_setting = []
-    for i in range(len(config["num_heads"])):
-        block_setting.append(
-            MSBlockConfig(
-                num_heads=config["num_heads"][i],
-                input_channels=config["input_channels"][i],
-                output_channels=config["output_channels"][i],
-                kernel_q=config["kernel_q"][i],
-                kernel_kv=config["kernel_kv"][i],
-                stride_q=config["stride_q"][i],
-                stride_kv=config["stride_kv"][i],
-            )
-        )
-
-    return _mvit(
-        spatial_size=(224, 224),
-        temporal_size=16,
-        block_setting=block_setting,
-        residual_pool=True,
-        residual_with_cls_embed=False,
-        rel_pos_embed=True,
-        proj_after_attn=True,
-        stochastic_depth_prob=kwargs.pop("stochastic_depth_prob", 0.2),
-        weights=weights,
-        progress=progress,
-        **kwargs,
-    )
+    pass

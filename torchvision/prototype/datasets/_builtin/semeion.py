@@ -13,9 +13,6 @@ from .._api import register_dataset, register_info
 NAME = "semeion"
 
 
-@register_info(NAME)
-def _info() -> dict[str, Any]:
-    return dict(categories=[str(i) for i in range(10)])
 
 
 @register_dataset(NAME)
@@ -36,20 +33,7 @@ class SEMEION(Dataset):
         )
         return [data]
 
-    def _prepare_sample(self, data: tuple[str, ...]) -> dict[str, Any]:
-        image_data, label_data = data[:256], data[256:-1]
 
-        return dict(
-            image=Image(torch.tensor([float(pixel) for pixel in image_data], dtype=torch.float).reshape(16, 16)),
-            label=OneHotLabel([int(label) for label in label_data], categories=self._categories),
-        )
-
-    def _datapipe(self, resource_dps: list[IterDataPipe]) -> IterDataPipe[dict[str, Any]]:
-        dp = resource_dps[0]
-        dp = CSVParser(dp, delimiter=" ")
-        dp = hint_shuffling(dp)
-        dp = hint_sharding(dp)
-        return Mapper(dp, self._prepare_sample)
 
     def __len__(self) -> int:
         return 1_593

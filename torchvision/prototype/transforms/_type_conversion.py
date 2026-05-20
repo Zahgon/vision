@@ -22,8 +22,3 @@ class LabelToOneHot(Transform):
         output = one_hot(inpt.as_subclass(torch.Tensor), num_classes=num_categories)
         return proto_tv_tensors.OneHotLabel(output, categories=inpt.categories)
 
-    def extra_repr(self) -> str:
-        if self.num_categories == -1:
-            return ""
-
-        return f"num_categories={self.num_categories}"

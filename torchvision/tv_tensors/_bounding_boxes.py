@@ -141,39 +141,6 @@ class BoundingBoxes(TVTensor):
             raise ValueError(f"Rotated bounding boxes should be floating point tensors, got {tensor.dtype}.")
         return cls._wrap(tensor, format=format, canvas_size=canvas_size, clamping_mode=clamping_mode)
 
-    @classmethod
-    def _wrap_output(
-        cls,
-        output: torch.Tensor,
-        args: Sequence[Any] = (),
-        kwargs: Mapping[str, Any] | None = None,
-    ) -> BoundingBoxes:
-        # If there are BoundingBoxes instances in the output, their metadata got lost when we called
-        # super().__torch_function__. We need to restore the metadata somehow, so we choose to take
-        # the metadata from the first bbox in the parameters.
-        # This should be what we want in most cases. When it's not, it's probably a mis-use anyway, e.g.
-        # something like some_xyxy_bbox + some_xywh_bbox; we don't guard against those cases.
-        flat_params, _ = tree_flatten(args + (tuple(kwargs.values()) if kwargs else ()))  # type: ignore[operator]
-        first_bbox_from_args = next(x for x in flat_params if isinstance(x, BoundingBoxes))
-        format, canvas_size, clamping_mode = (
-            first_bbox_from_args.format,
-            first_bbox_from_args.canvas_size,
-            first_bbox_from_args.clamping_mode,
-        )
-
-        if isinstance(output, torch.Tensor) and not isinstance(output, BoundingBoxes):
-            output = BoundingBoxes._wrap(
-                output, format=format, canvas_size=canvas_size, clamping_mode=clamping_mode, check_dims=False
-            )
-        elif isinstance(output, (tuple, list)):
-            # This branch exists for chunk() and unbind()
-            output = type(output)(
-                BoundingBoxes._wrap(
-                    part, format=format, canvas_size=canvas_size, clamping_mode=clamping_mode, check_dims=False
-                )
-                for part in output
-            )
-        return output
 
     def __repr__(self, *, tensor_contents: Any = None) -> str:  # type: ignore[override]
         return self._make_repr(format=self.format, canvas_size=self.canvas_size, clamping_mode=self.clamping_mode)

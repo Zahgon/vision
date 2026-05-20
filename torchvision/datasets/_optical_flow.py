@@ -47,8 +47,6 @@ class FlowDataset(ABC, VisionDataset):
         self._image_list: list[list[str]] = []
         self._loader = loader
 
-    def _read_img(self, file_name: str) -> Union[Image.Image, torch.Tensor]:
-        return self._loader(file_name)
 
     @abstractmethod
     def _read_flow(self, file_name: str):
@@ -172,8 +170,6 @@ class Sintel(FlowDataset):
         """
         return super().__getitem__(index)
 
-    def _read_flow(self, file_name: str) -> np.ndarray:
-        return _read_flo(file_name)
 
 
 class KittiFlow(FlowDataset):
@@ -242,8 +238,6 @@ class KittiFlow(FlowDataset):
         """
         return super().__getitem__(index)
 
-    def _read_flow(self, file_name: str) -> tuple[np.ndarray, np.ndarray]:
-        return _read_16bits_png_with_flow_and_valid_mask(file_name)
 
 
 class FlyingChairs(FlowDataset):
@@ -310,8 +304,6 @@ class FlyingChairs(FlowDataset):
         """
         return super().__getitem__(index)
 
-    def _read_flow(self, file_name: str) -> np.ndarray:
-        return _read_flo(file_name)
 
 
 class FlyingThings3D(FlowDataset):
@@ -412,8 +404,6 @@ class FlyingThings3D(FlowDataset):
         """
         return super().__getitem__(index)
 
-    def _read_flow(self, file_name: str) -> np.ndarray:
-        return _read_pfm(file_name)
 
 
 class HD1K(FlowDataset):
@@ -473,8 +463,6 @@ class HD1K(FlowDataset):
                 "Could not find the HD1K images. Please make sure the directory structure is correct."
             )
 
-    def _read_flow(self, file_name: str) -> tuple[np.ndarray, np.ndarray]:
-        return _read_16bits_png_with_flow_and_valid_mask(file_name)
 
     def __getitem__(self, index: int) -> Union[T1, T2]:
         """Return example at given index.
@@ -494,27 +482,6 @@ class HD1K(FlowDataset):
 
 def _read_flo(file_name: str) -> np.ndarray:
     """Read .flo file in Middlebury format"""
-    # Code adapted from:
-    # http://stackoverflow.com/questions/28013200/reading-middlebury-flow-files-with-python-bytes-array-numpy
-    # Everything needs to be in little Endian according to
-    # https://vision.middlebury.edu/flow/code/flow-code/README.txt
-    with open(file_name, "rb") as f:
-        magic = np.fromfile(f, "c", count=4).tobytes()
-        if magic != b"PIEH":
-            raise ValueError("Magic number incorrect. Invalid .flo file")
-
-        w = np.fromfile(f, "<i4", count=1).item()
-        h = np.fromfile(f, "<i4", count=1).item()
-        data = np.fromfile(f, "<f4", count=2 * w * h)
-        return data.reshape(h, w, 2).transpose(2, 0, 1)
+    pass
 
 
-def _read_16bits_png_with_flow_and_valid_mask(file_name: str) -> tuple[np.ndarray, np.ndarray]:
-
-    flow_and_valid = decode_png(read_file(file_name)).to(torch.float32)
-    flow, valid_flow_mask = flow_and_valid[:2, :, :], flow_and_valid[2, :, :]
-    flow = (flow - 2**15) / 64  # This conversion is explained somewhere on the kitti archive
-    valid_flow_mask = valid_flow_mask.bool()
-
-    # For consistency with other datasets, we convert to numpy
-    return flow.numpy(), valid_flow_mask.numpy()

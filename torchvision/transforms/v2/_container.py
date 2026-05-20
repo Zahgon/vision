@@ -46,18 +46,7 @@ class Compose(Transform):
             raise ValueError("Pass at least one transform")
         self.transforms = transforms
 
-    def forward(self, *inputs: Any) -> Any:
-        needs_unpacking = len(inputs) > 1
-        for transform in self.transforms:
-            outputs = transform(*inputs)
-            inputs = outputs if needs_unpacking else (outputs,)
-        return outputs
 
-    def extra_repr(self) -> str:
-        format_string = []
-        for t in self.transforms:
-            format_string.append(f"    {t}")
-        return "\n".join(format_string)
 
 
 class RandomApply(Transform):
@@ -95,25 +84,8 @@ class RandomApply(Transform):
             raise ValueError("`p` should be a floating point value in the interval [0.0, 1.0].")
         self.p = p
 
-    def _extract_params_for_v1_transform(self) -> dict[str, Any]:
-        return {"transforms": self.transforms, "p": self.p}
 
-    def forward(self, *inputs: Any) -> Any:
-        needs_unpacking = len(inputs) > 1
 
-        if torch.rand(1) >= self.p:
-            return inputs if needs_unpacking else inputs[0]
-
-        for transform in self.transforms:
-            outputs = transform(*inputs)
-            inputs = outputs if needs_unpacking else (outputs,)
-        return outputs
-
-    def extra_repr(self) -> str:
-        format_string = []
-        for t in self.transforms:
-            format_string.append(f"    {t}")
-        return "\n".join(format_string)
 
 
 class RandomChoice(Transform):
@@ -148,10 +120,6 @@ class RandomChoice(Transform):
         total = sum(p)
         self.p = [prob / total for prob in p]
 
-    def forward(self, *inputs: Any) -> Any:
-        idx = int(torch.multinomial(torch.tensor(self.p), 1))
-        transform = self.transforms[idx]
-        return transform(*inputs)
 
 
 class RandomOrder(Transform):
@@ -171,10 +139,3 @@ class RandomOrder(Transform):
         super().__init__()
         self.transforms = transforms
 
-    def forward(self, *inputs: Any) -> Any:
-        needs_unpacking = len(inputs) > 1
-        for idx in torch.randperm(len(self.transforms)):
-            transform = self.transforms[idx]
-            outputs = transform(*inputs)
-            inputs = outputs if needs_unpacking else (outputs,)
-        return outputs

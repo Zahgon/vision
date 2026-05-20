@@ -132,7 +132,7 @@ class DropBlock2d(nn.Module):
         Returns:
             Tensor: The tensor after DropBlock layer.
         """
-        return drop_block2d(input, self.p, self.block_size, self.inplace, self.eps, self.training)
+        pass
 
     def __repr__(self) -> str:
         s = f"{self.__class__.__name__}(p={self.p}, block_size={self.block_size}, inplace={self.inplace})"
@@ -158,4 +158,4 @@ class DropBlock3d(DropBlock2d):
         Returns:
             Tensor: The tensor after DropBlock layer.
         """
-        return drop_block3d(input, self.p, self.block_size, self.inplace, self.eps, self.training)
+        pass

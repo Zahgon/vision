@@ -150,13 +150,6 @@ class DeformConv2d(nn.Module):
 
         self.reset_parameters()
 
-    def reset_parameters(self) -> None:
-        init.kaiming_uniform_(self.weight, a=math.sqrt(5))
-
-        if self.bias is not None:
-            fan_in, _ = init._calculate_fan_in_and_fan_out(self.weight)
-            bound = 1 / math.sqrt(fan_in)
-            init.uniform_(self.bias, -bound, bound)
 
     def forward(self, input: Tensor, offset: Tensor, mask: Optional[Tensor] = None) -> Tensor:
         """
@@ -167,16 +160,7 @@ class DeformConv2d(nn.Module):
             mask (Tensor[batch_size, offset_groups * kernel_height * kernel_width, out_height, out_width]):
                 masks to be applied for each position in the convolution kernel.
         """
-        return deform_conv2d(
-            input,
-            offset,
-            self.weight,
-            self.bias,
-            stride=self.stride,
-            padding=self.padding,
-            dilation=self.dilation,
-            mask=mask,
-        )
+        pass
 
     def __repr__(self) -> str:
         s = (

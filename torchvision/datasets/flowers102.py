@@ -94,8 +94,6 @@ class Flowers102(VisionDataset):
 
         return image, label
 
-    def extra_repr(self) -> str:
-        return f"split={self._split}"
 
     def _check_integrity(self):
         if not (self._images_folder.exists() and self._images_folder.is_dir()):

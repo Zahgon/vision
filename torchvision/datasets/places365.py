@@ -99,73 +99,13 @@ class Places365(VisionDataset):
     def __len__(self) -> int:
         return len(self.imgs)
 
-    @property
-    def variant(self) -> str:
-        return "challenge" if "challenge" in self.split else "standard"
 
-    @property
-    def images_dir(self) -> str:
-        size = "256" if self.small else "large"
-        if self.split.startswith("train"):
-            dir = f"data_{size}_{self.variant}"
-        else:
-            dir = f"{self.split}_{size}"
-        return path.join(self.root, dir)
 
-    def load_categories(self, download: bool = True) -> tuple[list[str], dict[str, int]]:
-        def process(line: str) -> tuple[str, int]:
-            cls, idx = line.split()
-            return cls, int(idx)
 
-        file, md5 = self._CATEGORIES_META
-        file = path.join(self.root, file)
-        if not self._check_integrity(file, md5, download):
-            self.download_devkit()
 
-        with open(file) as fh:
-            class_to_idx = dict(process(line) for line in fh)
 
-        return sorted(class_to_idx.keys()), class_to_idx
 
-    def load_file_list(
-        self, download: bool = True
-    ) -> tuple[list[tuple[str, Union[int, None]]], list[Union[int, None]]]:
-        def process(line: str, sep="/") -> tuple[str, Union[int, None]]:
-            image, idx = (line.split() + [None])[:2]
-            image = cast(str, image)
-            idx = int(idx) if idx is not None else None
-            return path.join(self.images_dir, image.lstrip(sep).replace(sep, os.sep)), idx
 
-        file, md5 = self._FILE_LIST_META[self.split]
-        file = path.join(self.root, file)
-        if not self._check_integrity(file, md5, download):
-            self.download_devkit()
-
-        with open(file) as fh:
-            images = [process(line) for line in fh]
-
-        _, targets = zip(*images)
-        return images, list(targets)
-
-    def download_devkit(self) -> None:
-        file, md5 = self._DEVKIT_META[self.variant]
-        download_and_extract_archive(urljoin(self._BASE_URL, file), self.root, md5=md5)
-
-    def download_images(self) -> None:
-        if path.exists(self.images_dir):
-            return
-
-        file, md5 = self._IMAGES_META[(self.split, self.small)]
-        download_and_extract_archive(urljoin(self._BASE_URL, file), self.root, md5=md5)
-
-        if self.split.startswith("train"):
-            os.rename(self.images_dir.rsplit("_", 1)[0], self.images_dir)
-
-    def extra_repr(self) -> str:
-        return "\n".join(("Split: {split}", "Small: {small}")).format(**self.__dict__)
-
-    def _verify_split(self, split: str) -> str:
-        return verify_str_arg(split, "split", self._SPLITS)
 
     def _check_integrity(self, file: str, md5: str, download: bool) -> bool:
         integrity = check_integrity(file, md5=md5)

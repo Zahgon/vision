@@ -22,9 +22,6 @@ from .._api import register_dataset, register_info
 NAME = "sbd"
 
 
-@register_info(NAME)
-def _info() -> dict[str, Any]:
-    return dict(categories=read_categories_file(NAME))
 
 
 @register_dataset(NAME)
@@ -64,75 +61,8 @@ class SBD(Dataset):
             )
         return resources  # type: ignore[return-value]
 
-    def _classify_archive(self, data: tuple[str, Any]) -> Optional[int]:
-        path = pathlib.Path(data[0])
-        parent, grandparent, *_ = path.parents
 
-        if grandparent.name == "dataset":
-            if parent.name == "img":
-                return 0
-            elif parent.name == "cls":
-                return 1
 
-        if parent.name == "dataset" and self._split != "train_noval":
-            return 2
-
-        return None
-
-    def _prepare_sample(self, data: tuple[tuple[Any, tuple[str, BinaryIO]], tuple[str, BinaryIO]]) -> dict[str, Any]:
-        split_and_image_data, ann_data = data
-        _, image_data = split_and_image_data
-        image_path, image_buffer = image_data
-        ann_path, ann_buffer = ann_data
-
-        anns = read_mat(ann_buffer, squeeze_me=True)["GTcls"]
-
-        return dict(
-            image_path=image_path,
-            image=EncodedImage.from_file(image_buffer),
-            ann_path=ann_path,
-            # the boundaries are stored in sparse CSC format, which is not supported by PyTorch
-            boundaries=torch.as_tensor(
-                np.stack([raw_boundary.toarray() for raw_boundary in anns["Boundaries"].item()])
-            ),
-            segmentation=torch.as_tensor(anns["Segmentation"].item()),
-        )
-
-    def _datapipe(self, resource_dps: list[IterDataPipe]) -> IterDataPipe[dict[str, Any]]:
-        if self._split == "train_noval":
-            archive_dp, split_dp = resource_dps
-            images_dp, anns_dp = Demultiplexer(
-                archive_dp,
-                2,
-                self._classify_archive,
-                buffer_size=INFINITE_BUFFER_SIZE,
-                drop_none=True,
-            )
-        else:
-            archive_dp = resource_dps[0]
-            images_dp, anns_dp, split_dp = Demultiplexer(
-                archive_dp,
-                3,
-                self._classify_archive,
-                buffer_size=INFINITE_BUFFER_SIZE,
-                drop_none=True,
-            )
-
-        split_dp = Filter(split_dp, path_comparator("name", f"{self._split}.txt"))
-        split_dp = LineReader(split_dp, decode=True)
-        split_dp = hint_shuffling(split_dp)
-        split_dp = hint_sharding(split_dp)
-
-        dp = split_dp
-        for level, data_dp in enumerate((images_dp, anns_dp)):
-            dp = IterKeyZipper(
-                dp,
-                data_dp,
-                key_fn=getitem(*[0] * level, 1),
-                ref_key_fn=path_accessor("stem"),
-                buffer_size=INFINITE_BUFFER_SIZE,
-            )
-        return Mapper(dp, self._prepare_sample)
 
     def __len__(self) -> int:
         return {

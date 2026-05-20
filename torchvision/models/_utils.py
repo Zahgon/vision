@@ -63,14 +63,6 @@ class IntermediateLayerGetter(nn.ModuleDict):
         super().__init__(layers)
         self.return_layers = orig_return_layers
 
-    def forward(self, x):
-        out = OrderedDict()
-        for name, module in self.items():
-            x = module(x)
-            if name in self.return_layers:
-                out_name = self.return_layers[name]
-                out[out_name] = x
-        return out
 
 
 def _make_divisible(v: float, divisor: int, min_value: Optional[int] = None) -> int:
@@ -116,32 +108,7 @@ def kwonly_to_pos_or_kw(fn: Callable[..., D]) -> Callable[..., D]:
 
         new_fn("foo", "bar, "baz")
     """
-    params = inspect.signature(fn).parameters
-
-    try:
-        keyword_only_start_idx = next(
-            idx for idx, param in enumerate(params.values()) if param.kind == param.KEYWORD_ONLY
-        )
-    except StopIteration:
-        raise TypeError(f"Found no keyword-only parameter on function '{fn.__name__}'") from None
-
-    keyword_only_params = tuple(inspect.signature(fn).parameters)[keyword_only_start_idx:]
-
-    @functools.wraps(fn)
-    def wrapper(*args: Any, **kwargs: Any) -> D:
-        args, keyword_only_args = args[:keyword_only_start_idx], args[keyword_only_start_idx:]
-        if keyword_only_args:
-            keyword_only_kwargs = dict(zip(keyword_only_params, keyword_only_args))
-            warnings.warn(
-                f"Using {sequence_to_str(tuple(keyword_only_kwargs.keys()), separate_last='and ')} as positional "
-                f"parameter(s) is deprecated since 0.13 and may be removed in the future. Please use keyword parameter(s) "
-                f"instead."
-            )
-            kwargs.update(keyword_only_kwargs)
-
-        return fn(*args, **kwargs)
-
-    return wrapper
+    pass
 
 
 W = TypeVar("W", bound=WeightsEnum)
@@ -167,67 +134,6 @@ def handle_legacy_interface(**weights: tuple[str, Union[Optional[W], Callable[[d
             should be accessed with :meth:`~dict.get`.
     """
 
-    def outer_wrapper(builder: Callable[..., M]) -> Callable[..., M]:
-        @kwonly_to_pos_or_kw
-        @functools.wraps(builder)
-        def inner_wrapper(*args: Any, **kwargs: Any) -> M:
-            for weights_param, (pretrained_param, default) in weights.items():  # type: ignore[union-attr]
-                # If neither the weights nor the pretrained parameter as passed, or the weights argument already use
-                # the new style arguments, there is nothing to do. Note that we cannot use `None` as sentinel for the
-                # weight argument, since it is a valid value.
-                sentinel = object()
-                weights_arg = kwargs.get(weights_param, sentinel)
-                if (
-                    (weights_param not in kwargs and pretrained_param not in kwargs)
-                    or isinstance(weights_arg, WeightsEnum)
-                    or (isinstance(weights_arg, str) and weights_arg != "legacy")
-                    or weights_arg is None
-                ):
-                    continue
-
-                # If the pretrained parameter was passed as positional argument, it is now mapped to
-                # `kwargs[weights_param]`. This happens because the @kwonly_to_pos_or_kw decorator uses the current
-                # signature to infer the names of positionally passed arguments and thus has no knowledge that there
-                # used to be a pretrained parameter.
-                pretrained_positional = weights_arg is not sentinel
-                if pretrained_positional:
-                    # We put the pretrained argument under its legacy name in the keyword argument dictionary to have
-                    # unified access to the value if the default value is a callable.
-                    kwargs[pretrained_param] = pretrained_arg = kwargs.pop(weights_param)
-                else:
-                    pretrained_arg = kwargs[pretrained_param]
-
-                if pretrained_arg:
-                    default_weights_arg = default(kwargs) if callable(default) else default
-                    if not isinstance(default_weights_arg, WeightsEnum):
-                        raise ValueError(f"No weights available for model {builder.__name__}")
-                else:
-                    default_weights_arg = None
-
-                if not pretrained_positional:
-                    warnings.warn(
-                        f"The parameter '{pretrained_param}' is deprecated since 0.13 and may be removed in the future, "
-                        f"please use '{weights_param}' instead."
-                    )
-
-                msg = (
-                    f"Arguments other than a weight enum or `None` for '{weights_param}' are deprecated since 0.13 and "
-                    f"may be removed in the future. "
-                    f"The current behavior is equivalent to passing `{weights_param}={default_weights_arg}`."
-                )
-                if pretrained_arg:
-                    msg = (
-                        f"{msg} You can also use `{weights_param}={type(default_weights_arg).__name__}.DEFAULT` "
-                        f"to get the most up-to-date weights."
-                    )
-                warnings.warn(msg)
-
-                del kwargs[pretrained_param]
-                kwargs[weights_param] = default_weights_arg
-
-            return builder(*args, **kwargs)
-
-        return inner_wrapper
 
     return outer_wrapper
 

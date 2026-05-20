@@ -165,13 +165,6 @@ def gaussian_blur_image(
     return output
 
 
-@_register_kernel_internal(gaussian_blur, PIL.Image.Image)
-def _gaussian_blur_image_pil(
-    image: PIL.Image.Image, kernel_size: list[int], sigma: Optional[list[float]] = None
-) -> PIL.Image.Image:
-    t_img = pil_to_tensor(image)
-    output = gaussian_blur_image(t_img, kernel_size=kernel_size, sigma=sigma)
-    return to_pil_image(output, mode=image.mode)
 
 
 @_register_kernel_internal(gaussian_blur, tv_tensors.Video)
@@ -332,12 +325,6 @@ def to_dtype_video(video: torch.Tensor, dtype: torch.dtype = torch.float, scale:
     return to_dtype_image(video, dtype, scale=scale)
 
 
-@_register_kernel_internal(to_dtype, tv_tensors.KeyPoints, tv_tensor_wrapper=False)
-@_register_kernel_internal(to_dtype, tv_tensors.BoundingBoxes, tv_tensor_wrapper=False)
-@_register_kernel_internal(to_dtype, tv_tensors.Mask, tv_tensor_wrapper=False)
-def _to_dtype_tensor_dispatch(inpt: torch.Tensor, dtype: torch.dtype, scale: bool = False) -> torch.Tensor:
-    # We don't need to unwrap and rewrap here, since TVTensor.to() preserves the type
-    return inpt.to(dtype)
 
 
 def sanitize_bounding_boxes(

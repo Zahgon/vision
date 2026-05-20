@@ -109,65 +109,20 @@ class FeaturePyramidNetwork(nn.Module):
                 raise TypeError(f"extra_blocks should be of type ExtraFPNBlock not {type(extra_blocks)}")
         self.extra_blocks = extra_blocks
 
-    def _load_from_state_dict(
-        self,
-        state_dict,
-        prefix,
-        local_metadata,
-        strict,
-        missing_keys,
-        unexpected_keys,
-        error_msgs,
-    ):
-        version = local_metadata.get("version", None)
-
-        if version is None or version < 2:
-            num_blocks = len(self.inner_blocks)
-            for block in ["inner_blocks", "layer_blocks"]:
-                for i in range(num_blocks):
-                    for type in ["weight", "bias"]:
-                        old_key = f"{prefix}{block}.{i}.{type}"
-                        new_key = f"{prefix}{block}.{i}.0.{type}"
-                        if old_key in state_dict:
-                            state_dict[new_key] = state_dict.pop(old_key)
-
-        super()._load_from_state_dict(
-            state_dict,
-            prefix,
-            local_metadata,
-            strict,
-            missing_keys,
-            unexpected_keys,
-            error_msgs,
-        )
 
     def get_result_from_inner_blocks(self, x: Tensor, idx: int) -> Tensor:
         """
         This is equivalent to self.inner_blocks[idx](x),
         but torchscript doesn't support this yet
         """
-        num_blocks = len(self.inner_blocks)
-        if idx < 0:
-            idx += num_blocks
-        out = x
-        for i, module in enumerate(self.inner_blocks):
-            if i == idx:
-                out = module(x)
-        return out
+        pass
 
     def get_result_from_layer_blocks(self, x: Tensor, idx: int) -> Tensor:
         """
         This is equivalent to self.layer_blocks[idx](x),
         but torchscript doesn't support this yet
         """
-        num_blocks = len(self.layer_blocks)
-        if idx < 0:
-            idx += num_blocks
-        out = x
-        for i, module in enumerate(self.layer_blocks):
-            if i == idx:
-                out = module(x)
-        return out
+        pass
 
     def forward(self, x: dict[str, Tensor]) -> dict[str, Tensor]:
         """
@@ -180,28 +135,7 @@ class FeaturePyramidNetwork(nn.Module):
             results (OrderedDict[Tensor]): feature maps after FPN layers.
                 They are ordered from the highest resolution first.
         """
-        # unpack OrderedDict into two lists for easier handling
-        names = list(x.keys())
-        x = list(x.values())
-
-        last_inner = self.get_result_from_inner_blocks(x[-1], -1)
-        results = []
-        results.append(self.get_result_from_layer_blocks(last_inner, -1))
-
-        for idx in range(len(x) - 2, -1, -1):
-            inner_lateral = self.get_result_from_inner_blocks(x[idx], idx)
-            feat_shape = inner_lateral.shape[-2:]
-            inner_top_down = F.interpolate(last_inner, size=feat_shape, mode="nearest")
-            last_inner = inner_lateral + inner_top_down
-            results.insert(0, self.get_result_from_layer_blocks(last_inner, idx))
-
-        if self.extra_blocks is not None:
-            results, names = self.extra_blocks(results, x, names)
-
-        # make it back an OrderedDict
-        out = OrderedDict([(k, v) for k, v in zip(names, results)])
-
-        return out
+        pass
 
 
 class LastLevelMaxPool(ExtraFPNBlock):
@@ -209,16 +143,6 @@ class LastLevelMaxPool(ExtraFPNBlock):
     Applies a max_pool2d (not actual max_pool2d, we just subsample) on top of the last feature map
     """
 
-    def forward(
-        self,
-        x: list[Tensor],
-        y: list[Tensor],
-        names: list[str],
-    ) -> tuple[list[Tensor], list[str]]:
-        names.append("pool")
-        # Use max pooling to simulate stride 2 subsampling
-        x.append(F.max_pool2d(x[-1], kernel_size=1, stride=2, padding=0))
-        return x, names
 
 
 class LastLevelP6P7(ExtraFPNBlock):
@@ -235,16 +159,3 @@ class LastLevelP6P7(ExtraFPNBlock):
             nn.init.constant_(module.bias, 0)
         self.use_P5 = in_channels == out_channels
 
-    def forward(
-        self,
-        p: list[Tensor],
-        c: list[Tensor],
-        names: list[str],
-    ) -> tuple[list[Tensor], list[str]]:
-        p5, c5 = p[-1], c[-1]
-        x = p5 if self.use_P5 else c5
-        p6 = self.p6(x)
-        p7 = self.p7(F.relu(p6))
-        p.extend([p6, p7])
-        names.extend(["p6", "p7"])
-        return p, names

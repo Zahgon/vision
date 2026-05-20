@@ -31,10 +31,6 @@ class LeafModuleAwareTracer(fx.Tracer):
             self.leaf_modules = leaf_modules
         super().__init__(*args, **kwargs)
 
-    def is_leaf_module(self, m: nn.Module, module_qualname: str) -> bool:
-        if isinstance(m, tuple(self.leaf_modules)):
-            return True
-        return super().is_leaf_module(m, module_qualname)
 
 
 class NodePathTracer(LeafModuleAwareTracer):
@@ -76,16 +72,7 @@ class NodePathTracer(LeafModuleAwareTracer):
         3) Once a leaf module is reached, calls `create_proxy`
         4) Restores the caller's qualified name into current_module_qualname
         """
-        old_qualname = self.current_module_qualname
-        try:
-            module_qualname = self.path_of_module(m)
-            self.current_module_qualname = module_qualname
-            if not self.is_leaf_module(m, module_qualname):
-                out = forward(*args, **kwargs)
-                return out
-            return self.create_proxy("call_module", module_qualname, args, kwargs)
-        finally:
-            self.current_module_qualname = old_qualname
+        pass
 
     def create_proxy(
         self, kind: str, target: fx.node.Target, args, kwargs, name=None, type_expr=None, *_
@@ -95,45 +82,8 @@ class NodePathTracer(LeafModuleAwareTracer):
         of every operation and stores away the current traced module's qualified
         name in `node_to_qualname`
         """
-        proxy = super().create_proxy(kind, target, args, kwargs, name, type_expr)
-        self.node_to_qualname[proxy.node] = self._get_node_qualname(self.current_module_qualname, proxy.node)
-        return proxy
+        pass
 
-    def _get_node_qualname(self, module_qualname: str, node: fx.node.Node) -> str:
-        node_qualname = module_qualname
-
-        if node.op != "call_module":
-            # In this case module_qualname from torch.fx doesn't go all the
-            # way to the leaf function/op, so we need to append it
-            if len(node_qualname) > 0:
-                # Only append '.' if we are deeper than the top level module
-                node_qualname += "."
-            node_qualname += str(node)
-
-        # Now we need to add an _{index} postfix on any repeated node names
-        # For modules we do this from scratch
-        # But for anything else, torch.fx already has a globally scoped
-        # _{index} postfix. But we want it locally (relative to direct parent)
-        # scoped. So first we need to undo the torch.fx postfix
-        if re.match(r".+_[0-9]+$", node_qualname) is not None:
-            node_qualname = node_qualname.rsplit("_", 1)[0]
-
-        # ... and now we add on our own postfix
-        for existing_qualname in reversed(self.node_to_qualname.values()):
-            # Check to see if existing_qualname is of the form
-            # {node_qualname} or {node_qualname}_{int}
-            if re.match(rf"{node_qualname}(_[0-9]+)?$", existing_qualname) is not None:
-                postfix = existing_qualname.replace(node_qualname, "")
-                if len(postfix):
-                    # existing_qualname is of the form {node_qualname}_{int}
-                    next_index = int(postfix[1:]) + 1
-                else:
-                    # existing_qualname is of the form {node_qualname}
-                    next_index = 1
-                node_qualname += f"_{next_index}"
-                break
-
-        return node_qualname
 
 
 def _is_subseq(x, y):
@@ -331,9 +281,6 @@ class DualGraphModule(fx.GraphModule):
             self.graph = self.eval_graph
         return super().train(mode=mode)
 
-    def _deepcopy_init(self):
-        # See __deepcopy__ below
-        return DualGraphModule.__init__
 
     def __deepcopy__(self, memo):
         # Same as the base class' __deepcopy__ from pytorch, with minor

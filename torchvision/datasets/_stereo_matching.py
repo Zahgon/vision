@@ -55,41 +55,7 @@ class StereoMatchingDataset(ABC, VisionDataset):
         self._images = []  # type: ignore
         self._disparities = []  # type: ignore
 
-    def _read_img(self, file_path: Union[str, Path]) -> Image.Image:
-        img = Image.open(file_path)
-        if img.mode != "RGB":
-            img = img.convert("RGB")  # type: ignore [assignment]
-        return img
 
-    def _scan_pairs(
-        self,
-        paths_left_pattern: str,
-        paths_right_pattern: Optional[str] = None,
-    ) -> list[tuple[str, Optional[str]]]:
-
-        left_paths = list(sorted(glob(paths_left_pattern)))
-
-        right_paths: list[Union[None, str]]
-        if paths_right_pattern:
-            right_paths = list(sorted(glob(paths_right_pattern)))
-        else:
-            right_paths = list(None for _ in left_paths)
-
-        if not left_paths:
-            raise FileNotFoundError(f"Could not find any files matching the patterns: {paths_left_pattern}")
-
-        if not right_paths:
-            raise FileNotFoundError(f"Could not find any files matching the patterns: {paths_right_pattern}")
-
-        if len(left_paths) != len(right_paths):
-            raise ValueError(
-                f"Found {len(left_paths)} left files but {len(right_paths)} right files using:\n "
-                f"left pattern: {paths_left_pattern}\n"
-                f"right pattern: {paths_right_pattern}\n"
-            )
-
-        paths = list((left, right) for left, right in zip(left_paths, right_paths))
-        return paths
 
     @abstractmethod
     def _read_disparity(self, file_path: str) -> tuple[Optional[np.ndarray], Optional[np.ndarray]]:
@@ -178,11 +144,6 @@ class CarlaStereo(StereoMatchingDataset):
         disparities = self._scan_pairs(left_disparity_pattern, right_disparity_pattern)
         self._disparities = disparities
 
-    def _read_disparity(self, file_path: str) -> tuple[np.ndarray, None]:
-        disparity_map = _read_pfm_file(file_path)
-        disparity_map = np.abs(disparity_map)  # ensure that the disparity is positive
-        valid_mask = None
-        return disparity_map, valid_mask
 
     def __getitem__(self, index: int) -> T1:
         """Return example at given index.
@@ -257,16 +218,6 @@ class Kitti2012Stereo(StereoMatchingDataset):
         else:
             self._disparities = list((None, None) for _ in self._images)
 
-    def _read_disparity(self, file_path: str) -> tuple[Optional[np.ndarray], None]:
-        # test split has no disparity maps
-        if file_path is None:
-            return None, None
-
-        disparity_map = np.asarray(Image.open(file_path)) / 256.0
-        # unsqueeze the disparity map into (C, H, W) format
-        disparity_map = disparity_map[None, :, :]
-        valid_mask = None
-        return disparity_map, valid_mask
 
     def __getitem__(self, index: int) -> T1:
         """Return example at given index.
@@ -345,16 +296,6 @@ class Kitti2015Stereo(StereoMatchingDataset):
         else:
             self._disparities = list((None, None) for _ in self._images)
 
-    def _read_disparity(self, file_path: str) -> tuple[Optional[np.ndarray], None]:
-        # test split has no disparity maps
-        if file_path is None:
-            return None, None
-
-        disparity_map = np.asarray(Image.open(file_path)) / 256.0
-        # unsqueeze the disparity map into (C, H, W) format
-        disparity_map = disparity_map[None, :, :]
-        valid_mask = None
-        return disparity_map, valid_mask
 
     def __getitem__(self, index: int) -> T1:
         """Return example at given index.
@@ -549,70 +490,9 @@ class Middlebury2014Stereo(StereoMatchingDataset):
         When ``use_ambient_views`` is True, the dataset will return at random one of ``[im1.png, im1E.png, im1L.png]``
         as the right image.
         """
-        ambient_file_paths: list[Union[str, Path]]  # make mypy happy
+        pass
 
-        if not isinstance(file_path, Path):
-            file_path = Path(file_path)
 
-        if file_path.name == "im1.png" and self.use_ambient_views:
-            base_path = file_path.parent
-            # initialize sampleable container
-            ambient_file_paths = list(base_path / view_name for view_name in ["im1E.png", "im1L.png"])
-            # double check that we're not going to try to read from an invalid file path
-            ambient_file_paths = list(filter(lambda p: os.path.exists(p), ambient_file_paths))
-            # keep the original image as an option as well for uniform sampling between base views
-            ambient_file_paths.append(file_path)
-            file_path = random.choice(ambient_file_paths)  # type: ignore
-        return super()._read_img(file_path)
-
-    def _read_disparity(self, file_path: str) -> Union[tuple[None, None], tuple[np.ndarray, np.ndarray]]:
-        # test split has not disparity maps
-        if file_path is None:
-            return None, None
-
-        disparity_map = _read_pfm_file(file_path)
-        disparity_map = np.abs(disparity_map)  # ensure that the disparity is positive
-        disparity_map[disparity_map == np.inf] = 0  # remove infinite disparities
-        valid_mask = (disparity_map > 0).squeeze(0)  # mask out invalid disparities
-        return disparity_map, valid_mask
-
-    def _download_dataset(self, root: Union[str, Path]) -> None:
-        base_url = "https://vision.middlebury.edu/stereo/data/scenes2014/zip"
-        # train and additional splits have 2 different calibration settings
-        root = Path(root) / "Middlebury2014"
-        split_name = self.split
-
-        if split_name != "test":
-            for split_scene in self.splits[split_name]:
-                split_root = root / split_name
-                for calibration in ["perfect", "imperfect"]:
-                    scene_name = f"{split_scene}-{calibration}"
-                    scene_url = f"{base_url}/{scene_name}.zip"
-                    # download the scene only if it doesn't exist
-                    if not (split_root / scene_name).exists():
-                        download_and_extract_archive(
-                            url=scene_url,
-                            filename=f"{scene_name}.zip",
-                            download_root=str(split_root),
-                            remove_finished=True,
-                        )
-        else:
-            os.makedirs(root / "test")
-            if any(s not in os.listdir(root / "test") for s in self.splits["test"]):
-                # test split is downloaded from a different location
-                test_set_url = "https://vision.middlebury.edu/stereo/submit3/zip/MiddEval3-data-F.zip"
-                # the unzip is going to produce a directory MiddEval3 with two subdirectories trainingF and testF
-                # we want to move the contents from testF into the  directory
-                download_and_extract_archive(url=test_set_url, download_root=str(root), remove_finished=True)
-                for scene_dir, scene_names, _ in os.walk(str(root / "MiddEval3/testF")):
-                    for scene in scene_names:
-                        scene_dst_dir = root / "test"
-                        scene_src_dir = Path(scene_dir) / scene
-                        os.makedirs(scene_dst_dir, exist_ok=True)
-                        shutil.move(str(scene_src_dir), str(scene_dst_dir))
-
-                # cleanup MiddEval3 directory
-                shutil.rmtree(str(root / "MiddEval3"))
 
     def __getitem__(self, index: int) -> T2:
         """Return example at given index.
@@ -694,12 +574,6 @@ class CREStereo(StereoMatchingDataset):
             disparities = self._scan_pairs(left_disparity_pattern, right_disparity_pattern)
             self._disparities += disparities
 
-    def _read_disparity(self, file_path: str) -> tuple[np.ndarray, None]:
-        disparity_map = np.asarray(Image.open(file_path), dtype=np.float32)
-        # unsqueeze the disparity map into (C, H, W) format
-        disparity_map = disparity_map[None, :, :] / 32.0
-        valid_mask = None
-        return disparity_map, valid_mask
 
     def __getitem__(self, index: int) -> T1:
         """Return example at given index.
@@ -788,22 +662,6 @@ class FallingThingsStereo(StereoMatchingDataset):
             right_disparity_pattern = str(root / s / split_prefix[s] / "*.right.depth.png")
             self._disparities += self._scan_pairs(left_disparity_pattern, right_disparity_pattern)
 
-    def _read_disparity(self, file_path: str) -> tuple[np.ndarray, None]:
-        # (H, W) image
-        depth = np.asarray(Image.open(file_path))
-        # as per https://research.nvidia.com/sites/default/files/pubs/2018-06_Falling-Things/readme_0.txt
-        # in order to extract disparity from depth maps
-        camera_settings_path = Path(file_path).parent / "_camera_settings.json"
-        with open(camera_settings_path) as f:
-            # inverse of depth-from-disparity equation: depth = (baseline * focal) / (disparity * pixel_constant)
-            intrinsics = json.load(f)
-            focal = intrinsics["camera_settings"][0]["intrinsic_settings"]["fx"]
-            baseline, pixel_constant = 6, 100  # pixel constant is inverted
-            disparity_map = (baseline * focal * pixel_constant) / depth.astype(np.float32)
-            # unsqueeze disparity to (C, H, W)
-            disparity_map = disparity_map[None, :, :]
-            valid_mask = None
-            return disparity_map, valid_mask
 
     def __getitem__(self, index: int) -> T1:
         """Return example at given index.
@@ -911,11 +769,6 @@ class SceneFlowStereo(StereoMatchingDataset):
             right_disparity_pattern = str(root / "disparity" / prefix_directories[variant] / "right" / "*.pfm")
             self._disparities += self._scan_pairs(left_disparity_pattern, right_disparity_pattern)
 
-    def _read_disparity(self, file_path: str) -> tuple[np.ndarray, None]:
-        disparity_map = _read_pfm_file(file_path)
-        disparity_map = np.abs(disparity_map)  # ensure that the disparity is positive
-        valid_mask = None
-        return disparity_map, valid_mask
 
     def __getitem__(self, index: int) -> T1:
         """Return example at given index.
@@ -999,46 +852,7 @@ class SintelStereo(StereoMatchingDataset):
             disparity_pattern = str(root / "training" / "disparities" / "*" / "*.png")
             self._disparities += self._scan_pairs(disparity_pattern, None)
 
-    def _get_occlussion_mask_paths(self, file_path: str) -> tuple[str, str]:
-        # helper function to get the occlusion mask paths
-        # a path will look like  .../.../.../training/disparities/scene1/img1.png
-        # we want to get something like .../.../.../training/occlusions/scene1/img1.png
-        fpath = Path(file_path)
-        basename = fpath.name
-        scenedir = fpath.parent
-        # the parent of the scenedir is actually the disparity dir
-        sampledir = scenedir.parent.parent
 
-        occlusion_path = str(sampledir / "occlusions" / scenedir.name / basename)
-        outofframe_path = str(sampledir / "outofframe" / scenedir.name / basename)
-
-        if not os.path.exists(occlusion_path):
-            raise FileNotFoundError(f"Occlusion mask {occlusion_path} does not exist")
-
-        if not os.path.exists(outofframe_path):
-            raise FileNotFoundError(f"Out of frame mask {outofframe_path} does not exist")
-
-        return occlusion_path, outofframe_path
-
-    def _read_disparity(self, file_path: str) -> Union[tuple[None, None], tuple[np.ndarray, np.ndarray]]:
-        if file_path is None:
-            return None, None
-
-        # disparity decoding as per Sintel instructions in the README provided with the dataset
-        disparity_map = np.asarray(Image.open(file_path), dtype=np.float32)
-        r, g, b = np.split(disparity_map, 3, axis=-1)
-        disparity_map = r * 4 + g / (2**6) + b / (2**14)
-        # reshape into (C, H, W) format
-        disparity_map = np.transpose(disparity_map, (2, 0, 1))
-        # find the appropriate file paths
-        occlued_mask_path, out_of_frame_mask_path = self._get_occlussion_mask_paths(file_path)
-        # occlusion masks
-        valid_mask = np.asarray(Image.open(occlued_mask_path)) == 0
-        # out of frame masks
-        off_mask = np.asarray(Image.open(out_of_frame_mask_path)) == 0
-        # combine the masks together
-        valid_mask = np.logical_and(off_mask, valid_mask)
-        return disparity_map, valid_mask
 
     def __getitem__(self, index: int) -> T2:
         """Return example at given index.
@@ -1101,12 +915,6 @@ class InStereo2k(StereoMatchingDataset):
         right_disparity_pattern = str(root / "*" / "right_disp.png")
         self._disparities = self._scan_pairs(left_disparity_pattern, right_disparity_pattern)
 
-    def _read_disparity(self, file_path: str) -> tuple[np.ndarray, None]:
-        disparity_map = np.asarray(Image.open(file_path), dtype=np.float32)
-        # unsqueeze disparity to (C, H, W)
-        disparity_map = disparity_map[None, :, :] / 1024.0
-        valid_mask = None
-        return disparity_map, valid_mask
 
     def __getitem__(self, index: int) -> T1:
         """Return example at given index.
@@ -1195,17 +1003,6 @@ class ETH3DStereo(StereoMatchingDataset):
             disparity_pattern = str(root / anot_dir / "*" / "disp0GT.pfm")
             self._disparities = self._scan_pairs(disparity_pattern, None)
 
-    def _read_disparity(self, file_path: str) -> Union[tuple[None, None], tuple[np.ndarray, np.ndarray]]:
-        # test split has no disparity maps
-        if file_path is None:
-            return None, None
-
-        disparity_map = _read_pfm_file(file_path)
-        disparity_map = np.abs(disparity_map)  # ensure that the disparity is positive
-        mask_path = Path(file_path).parent / "mask0nocc.png"
-        valid_mask = Image.open(mask_path)
-        valid_mask = np.asarray(valid_mask).astype(bool)
-        return disparity_map, valid_mask
 
     def __getitem__(self, index: int) -> T2:
         """Return example at given index.

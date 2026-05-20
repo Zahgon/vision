@@ -13,9 +13,6 @@ BUILTIN_INFOS: dict[str, dict[str, Any]] = {}
 
 
 def register_info(name: str) -> Callable[[Callable[[], dict[str, Any]]], Callable[[], dict[str, Any]]]:
-    def wrapper(fn: Callable[[], dict[str, Any]]) -> Callable[[], dict[str, Any]]:
-        BUILTIN_INFOS[name] = fn()
-        return fn
 
     return wrapper
 
@@ -24,9 +21,6 @@ BUILTIN_DATASETS = {}
 
 
 def register_dataset(name: str) -> Callable[[D], D]:
-    def wrapper(dataset_cls: D) -> D:
-        BUILTIN_DATASETS[name] = dataset_cls
-        return dataset_cls
 
     return wrapper
 

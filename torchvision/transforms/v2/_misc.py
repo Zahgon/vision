@@ -49,13 +49,6 @@ class Lambda(Transform):
         else:
             return inpt
 
-    def extra_repr(self) -> str:
-        extras = []
-        name = getattr(self.lambd, "__name__", None)
-        if name:
-            extras.append(name)
-        extras.append(f"types={[type.__name__ for type in self.types]}")
-        return ", ".join(extras)
 
 
 class LinearTransformation(Transform):
@@ -108,9 +101,6 @@ class LinearTransformation(Transform):
         self.transformation_matrix = transformation_matrix
         self.mean_vector = mean_vector
 
-    def check_inputs(self, sample: Any) -> Any:
-        if has_any(sample, PIL.Image.Image):
-            raise TypeError(f"{type(self).__name__}() does not support PIL images.")
 
     def transform(self, inpt: Any, params: dict[str, Any]) -> Any:
         shape = inpt.shape
@@ -166,9 +156,6 @@ class Normalize(Transform):
         self.std = list(std)
         self.inplace = inplace
 
-    def check_inputs(self, sample: Any) -> Any:
-        if has_any(sample, PIL.Image.Image):
-            raise TypeError(f"{type(self).__name__}() does not support PIL images.")
 
     def transform(self, inpt: Any, params: dict[str, Any]) -> Any:
         return self._call_kernel(F.normalize, inpt, mean=self.mean, std=self.std, inplace=self.inplace)
@@ -206,9 +193,6 @@ class GaussianBlur(Transform):
         if not 0.0 < self.sigma[0] <= self.sigma[1]:
             raise ValueError(f"sigma values should be positive and of the form (min, max). Got {self.sigma}")
 
-    def make_params(self, flat_inputs: list[Any]) -> dict[str, Any]:
-        sigma = torch.empty(1).uniform_(self.sigma[0], self.sigma[1]).item()
-        return dict(sigma=[sigma, sigma])
 
     def transform(self, inpt: Any, params: dict[str, Any]) -> Any:
         return self._call_kernel(F.gaussian_blur, inpt, self.kernel_size, **params)
@@ -420,45 +404,6 @@ class SanitizeBoundingBoxes(Transform):
         self.labels_getter = labels_getter
         self._labels_getter = _parse_labels_getter(labels_getter)
 
-    def forward(self, *inputs: Any) -> Any:
-        inputs = inputs if len(inputs) > 1 else inputs[0]
-
-        labels = self._labels_getter(inputs)
-        if labels is not None:
-            msg = "The labels in the input to forward() must be a tensor or None, got {type} instead."
-            if isinstance(labels, torch.Tensor):
-                labels = (labels,)
-            elif isinstance(labels, (tuple, list)):
-                for entry in labels:
-                    if not isinstance(entry, torch.Tensor):
-                        # TODO: we don't need to enforce tensors, just that entries are indexable as t[bool_mask]
-                        raise ValueError(msg.format(type=type(entry)))
-            else:
-                raise ValueError(msg.format(type=type(labels)))
-
-        flat_inputs, spec = tree_flatten(inputs)
-        boxes = get_bounding_boxes(flat_inputs)
-
-        if labels is not None:
-            for label in labels:
-                if boxes.shape[0] != label.shape[0]:
-                    raise ValueError(
-                        f"Number of boxes (shape={boxes.shape}) and must match the number of labels."
-                        f"Found labels with shape={label.shape})."
-                    )
-
-        valid = F._misc._get_sanitize_bounding_boxes_mask(
-            boxes,
-            format=boxes.format,
-            canvas_size=boxes.canvas_size,
-            min_size=self.min_size,
-            min_area=self.min_area,
-        )
-
-        params = dict(valid=valid, labels=labels)
-        flat_outputs = [self.transform(inpt, params) for inpt in flat_inputs]
-
-        return tree_unflatten(flat_outputs, spec)
 
     def transform(self, inpt: Any, params: dict[str, Any]) -> Any:
         is_label = params["labels"] is not None and any(inpt is label for label in params["labels"])
@@ -518,42 +463,6 @@ class SanitizeKeyPoints(Transform):
         self.labels_getter = labels_getter
         self._labels_getter = _parse_labels_getter(labels_getter)
 
-    def forward(self, *inputs: Any) -> Any:
-        inputs = inputs if len(inputs) > 1 else inputs[0]
-
-        labels = self._labels_getter(inputs)
-        if labels is not None:
-            msg = "The labels in the input to forward() must be a tensor or None, got {type} instead."
-            if isinstance(labels, torch.Tensor):
-                labels = (labels,)
-            elif isinstance(labels, (tuple, list)):
-                for entry in labels:
-                    if not isinstance(entry, torch.Tensor):
-                        # TODO: we don't need to enforce tensors, just that entries are indexable as t[bool_mask]
-                        raise ValueError(msg.format(type=type(entry)))
-            else:
-                raise ValueError(msg.format(type=type(labels)))
-
-        flat_inputs, spec = tree_flatten(inputs)
-        points = get_keypoints(flat_inputs)
-
-        if labels is not None:
-            for label in labels:
-                if points.shape[0] != label.shape[0]:
-                    raise ValueError(
-                        f"Number of kepyoints (shape={points.shape}) must match the number of labels."
-                        f"Found labels with shape={label.shape})."
-                    )
-
-        valid = F._misc._get_sanitize_keypoints_mask(
-            points,
-            canvas_size=points.canvas_size,
-        )
-
-        params = dict(valid=valid, labels=labels)
-        flat_outputs = [self.transform(inpt, params) for inpt in flat_inputs]
-
-        return tree_unflatten(flat_outputs, spec)
 
     def transform(self, inpt: Any, params: dict[str, Any]) -> Any:
         is_label = params["labels"] is not None and any(inpt is label for label in params["labels"])

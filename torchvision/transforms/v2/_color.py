@@ -47,9 +47,6 @@ class RandomGrayscale(_RandomApplyTransform):
     def __init__(self, p: float = 0.1) -> None:
         super().__init__(p=p)
 
-    def make_params(self, flat_inputs: list[Any]) -> dict[str, Any]:
-        num_input_channels, *_ = query_chw(flat_inputs)
-        return dict(num_input_channels=num_input_channels)
 
     def transform(self, inpt: Any, params: dict[str, Any]) -> Any:
         return self._call_kernel(F.rgb_to_grayscale, inpt, num_output_channels=params["num_input_channels"])
@@ -96,8 +93,6 @@ class ColorJitter(Transform):
 
     _v1_transform_cls = _transforms.ColorJitter
 
-    def _extract_params_for_v1_transform(self) -> dict[str, Any]:
-        return {attr: value or 0 for attr, value in super()._extract_params_for_v1_transform().items()}
 
     def __init__(
         self,
@@ -112,46 +107,8 @@ class ColorJitter(Transform):
         self.saturation = self._check_input(saturation, "saturation")
         self.hue = self._check_input(hue, "hue", center=0, bound=(-0.5, 0.5), clip_first_on_zero=False)
 
-    def _check_input(
-        self,
-        value: Optional[Union[float, Sequence[float]]],
-        name: str,
-        center: float = 1.0,
-        bound: tuple[float, float] = (0, float("inf")),
-        clip_first_on_zero: bool = True,
-    ) -> Optional[tuple[float, float]]:
-        if value is None:
-            return None
 
-        if isinstance(value, (int, float)):
-            if value < 0:
-                raise ValueError(f"If {name} is a single number, it must be non negative.")
-            value = [center - value, center + value]
-            if clip_first_on_zero:
-                value[0] = max(value[0], 0.0)
-        elif isinstance(value, collections.abc.Sequence) and len(value) == 2:
-            value = [float(v) for v in value]
-        else:
-            raise TypeError(f"{name}={value} should be a single number or a sequence with length 2.")
 
-        if not bound[0] <= value[0] <= value[1] <= bound[1]:
-            raise ValueError(f"{name} values should be between {bound} and increasing, but got {value}.")
-
-        return None if value[0] == value[1] == center else (float(value[0]), float(value[1]))
-
-    @staticmethod
-    def _generate_value(left: float, right: float) -> float:
-        return float(torch.empty(1).uniform_(left, right).item())
-
-    def make_params(self, flat_inputs: list[Any]) -> dict[str, Any]:
-        fn_idx = torch.randperm(4)
-
-        b = None if self.brightness is None else self._generate_value(self.brightness[0], self.brightness[1])
-        c = None if self.contrast is None else self._generate_value(self.contrast[0], self.contrast[1])
-        s = None if self.saturation is None else self._generate_value(self.saturation[0], self.saturation[1])
-        h = None if self.hue is None else self._generate_value(self.hue[0], self.hue[1])
-
-        return dict(fn_idx=fn_idx, brightness_factor=b, contrast_factor=c, saturation_factor=s, hue_factor=h)
 
     def transform(self, inpt: Any, params: dict[str, Any]) -> Any:
         output = inpt
@@ -174,9 +131,6 @@ class ColorJitter(Transform):
 class RandomChannelPermutation(Transform):
     """Randomly permute the channels of an image or video"""
 
-    def make_params(self, flat_inputs: list[Any]) -> dict[str, Any]:
-        num_channels, *_ = query_chw(flat_inputs)
-        return dict(permutation=torch.randperm(num_channels))
 
     def transform(self, inpt: Any, params: dict[str, Any]) -> Any:
         return self._call_kernel(F.permute_channels, inpt, params["permutation"])
@@ -221,20 +175,6 @@ class RandomPhotometricDistort(Transform):
         self.saturation = saturation
         self.p = p
 
-    def make_params(self, flat_inputs: list[Any]) -> dict[str, Any]:
-        num_channels, *_ = query_chw(flat_inputs)
-        params: dict[str, Any] = {
-            key: ColorJitter._generate_value(range[0], range[1]) if torch.rand(1) < self.p else None
-            for key, range in [
-                ("brightness_factor", self.brightness),
-                ("contrast_factor", self.contrast),
-                ("saturation_factor", self.saturation),
-                ("hue_factor", self.hue),
-            ]
-        }
-        params["contrast_before"] = bool(torch.rand(()) < 0.5)
-        params["channel_permutation"] = torch.randperm(num_channels) if torch.rand(1) < self.p else None
-        return params
 
     def transform(self, inpt: Any, params: dict[str, Any]) -> Any:
         if params["brightness_factor"] is not None:
@@ -324,10 +264,6 @@ class RandomSolarize(_RandomApplyTransform):
 
     _v1_transform_cls = _transforms.RandomSolarize
 
-    def _extract_params_for_v1_transform(self) -> dict[str, Any]:
-        params = super()._extract_params_for_v1_transform()
-        params["threshold"] = float(params["threshold"])
-        return params
 
     def __init__(self, threshold: float, p: float = 0.5) -> None:
         super().__init__(p=p)

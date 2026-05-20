@@ -62,12 +62,6 @@ class VGG(nn.Module):
                     nn.init.normal_(m.weight, 0, 0.01)
                     nn.init.constant_(m.bias, 0)
 
-    def forward(self, x: torch.Tensor) -> torch.Tensor:
-        x = self.features(x)
-        x = self.avgpool(x)
-        x = torch.flatten(x, 1)
-        x = self.classifier(x)
-        return x
 
 
 def make_layers(cfg: list[Union[str, int]], batch_norm: bool = False) -> nn.Sequential:
@@ -324,9 +318,7 @@ def vgg11(*, weights: Optional[VGG11_Weights] = None, progress: bool = True, **k
     .. autoclass:: torchvision.models.VGG11_Weights
         :members:
     """
-    weights = VGG11_Weights.verify(weights)
-
-    return _vgg("A", False, weights, progress, **kwargs)
+    pass
 
 
 @register_model()
@@ -350,9 +342,7 @@ def vgg11_bn(*, weights: Optional[VGG11_BN_Weights] = None, progress: bool = Tru
     .. autoclass:: torchvision.models.VGG11_BN_Weights
         :members:
     """
-    weights = VGG11_BN_Weights.verify(weights)
-
-    return _vgg("A", True, weights, progress, **kwargs)
+    pass
 
 
 @register_model()
@@ -376,9 +366,7 @@ def vgg13(*, weights: Optional[VGG13_Weights] = None, progress: bool = True, **k
     .. autoclass:: torchvision.models.VGG13_Weights
         :members:
     """
-    weights = VGG13_Weights.verify(weights)
-
-    return _vgg("B", False, weights, progress, **kwargs)
+    pass
 
 
 @register_model()
@@ -402,9 +390,7 @@ def vgg13_bn(*, weights: Optional[VGG13_BN_Weights] = None, progress: bool = Tru
     .. autoclass:: torchvision.models.VGG13_BN_Weights
         :members:
     """
-    weights = VGG13_BN_Weights.verify(weights)
-
-    return _vgg("B", True, weights, progress, **kwargs)
+    pass
 
 
 @register_model()
@@ -454,9 +440,7 @@ def vgg16_bn(*, weights: Optional[VGG16_BN_Weights] = None, progress: bool = Tru
     .. autoclass:: torchvision.models.VGG16_BN_Weights
         :members:
     """
-    weights = VGG16_BN_Weights.verify(weights)
-
-    return _vgg("D", True, weights, progress, **kwargs)
+    pass
 
 
 @register_model()
@@ -480,9 +464,7 @@ def vgg19(*, weights: Optional[VGG19_Weights] = None, progress: bool = True, **k
     .. autoclass:: torchvision.models.VGG19_Weights
         :members:
     """
-    weights = VGG19_Weights.verify(weights)
-
-    return _vgg("E", False, weights, progress, **kwargs)
+    pass
 
 
 @register_model()
@@ -506,6 +488,4 @@ def vgg19_bn(*, weights: Optional[VGG19_BN_Weights] = None, progress: bool = Tru
     .. autoclass:: torchvision.models.VGG19_BN_Weights
         :members:
     """
-    weights = VGG19_BN_Weights.verify(weights)
-
-    return _vgg("E", True, weights, progress, **kwargs)
+    pass

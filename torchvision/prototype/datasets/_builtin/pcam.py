@@ -41,9 +41,6 @@ class PCAMH5Reader(IterDataPipe[tuple[str, io.IOBase]]):
 _Resource = namedtuple("_Resource", ("file_name", "gdrive_id", "sha256"))
 
 
-@register_info(NAME)
-def _info() -> dict[str, Any]:
-    return dict(categories=["0", "1"])
 
 
 @register_dataset(NAME)
@@ -106,25 +103,7 @@ class PCAM(Dataset):
             for file_name, gdrive_id, sha256 in self._RESOURCES[self._split]
         ]
 
-    def _prepare_sample(self, data: tuple[Any, Any]) -> dict[str, Any]:
-        image, target = data  # They're both numpy arrays at this point
 
-        return {
-            "image": Image(image.transpose(2, 0, 1)),
-            "label": Label(target.item(), categories=self._categories),
-        }
-
-    def _datapipe(self, resource_dps: list[IterDataPipe]) -> IterDataPipe[dict[str, Any]]:
-
-        images_dp, targets_dp = resource_dps
-
-        images_dp = PCAMH5Reader(images_dp, key="x")
-        targets_dp = PCAMH5Reader(targets_dp, key="y")
-
-        dp = Zipper(images_dp, targets_dp)
-        dp = hint_shuffling(dp)
-        dp = hint_sharding(dp)
-        return Mapper(dp, self._prepare_sample)
 
     def __len__(self) -> int:
         return 262_144 if self._split == "train" else 32_768

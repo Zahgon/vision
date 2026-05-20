@@ -30,7 +30,7 @@ def is_image_file(filename: str) -> bool:
     Returns:
         bool: True if the filename ends with a known image extension
     """
-    return has_file_allowed_extension(filename, IMG_EXTENSIONS)
+    pass
 
 
 def find_classes(directory: Union[str, Path]) -> tuple[list[str], dict[str, int]]:

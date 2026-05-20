@@ -13,9 +13,6 @@ from .._api import register_dataset, register_info
 NAME = "svhn"
 
 
-@register_info(NAME)
-def _info() -> dict[str, Any]:
-    return dict(categories=[str(c) for c in range(10)])
 
 
 @register_dataset(NAME)
@@ -50,31 +47,8 @@ class SVHN(Dataset):
 
         return [data]
 
-    def _read_images_and_labels(self, data: tuple[str, BinaryIO]) -> list[tuple[np.ndarray, np.ndarray]]:
-        _, buffer = data
-        content = read_mat(buffer)
-        return list(
-            zip(
-                content["X"].transpose((3, 0, 1, 2)),
-                content["y"].squeeze(),
-            )
-        )
 
-    def _prepare_sample(self, data: tuple[np.ndarray, np.ndarray]) -> dict[str, Any]:
-        image_array, label_array = data
 
-        return dict(
-            image=Image(image_array.transpose((2, 0, 1))),
-            label=Label(int(label_array) % 10, categories=self._categories),
-        )
-
-    def _datapipe(self, resource_dps: list[IterDataPipe]) -> IterDataPipe[dict[str, Any]]:
-        dp = resource_dps[0]
-        dp = Mapper(dp, self._read_images_and_labels)
-        dp = UnBatcher(dp)
-        dp = hint_shuffling(dp)
-        dp = hint_sharding(dp)
-        return Mapper(dp, self._prepare_sample)
 
     def __len__(self) -> int:
         return {

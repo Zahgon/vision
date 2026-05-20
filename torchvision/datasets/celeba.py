@@ -131,25 +131,6 @@ class CelebA(VisionDataset):
         self.attr = torch.div(self.attr + 1, 2, rounding_mode="floor")
         self.attr_names = attr.header
 
-    def _load_csv(
-        self,
-        filename: str,
-        header: Optional[int] = None,
-    ) -> CSV:
-        with open(os.path.join(self.root, self.base_folder, filename)) as csv_file:
-            data = list(csv.reader(csv_file, delimiter=" ", skipinitialspace=True))
-
-        if header is not None:
-            headers = data[header]
-            data = data[header + 1 :]
-        else:
-            headers = []
-
-        indices = [row[0] for row in data]
-        data = [row[1:] for row in data]
-        data_int = [list(map(int, i)) for i in data]
-
-        return CSV(headers, indices, torch.tensor(data_int))
 
     def _check_integrity(self) -> bool:
         for _, md5, filename in self.file_list:
@@ -205,6 +186,3 @@ class CelebA(VisionDataset):
     def __len__(self) -> int:
         return len(self.attr)
 
-    def extra_repr(self) -> str:
-        lines = ["Target type: {target_type}", "Split: {split}"]
-        return "\n".join(lines).format(**self.__dict__)

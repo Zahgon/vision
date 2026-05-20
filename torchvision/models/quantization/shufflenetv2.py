@@ -37,16 +37,6 @@ class QuantizableInvertedResidual(shufflenetv2.InvertedResidual):
         super().__init__(*args, **kwargs)
         self.cat = nn.quantized.FloatFunctional()
 
-    def forward(self, x: Tensor) -> Tensor:
-        if self.stride == 1:
-            x1, x2 = x.chunk(2, dim=1)
-            out = self.cat.cat([x1, self.branch2(x2)], dim=1)
-        else:
-            out = self.cat.cat([self.branch1(x), self.branch2(x)], dim=1)
-
-        out = shufflenetv2.channel_shuffle(out, 2)
-
-        return out
 
 
 class QuantizableShuffleNetV2(shufflenetv2.ShuffleNetV2):
@@ -56,11 +46,6 @@ class QuantizableShuffleNetV2(shufflenetv2.ShuffleNetV2):
         self.quant = torch.ao.quantization.QuantStub()
         self.dequant = torch.ao.quantization.DeQuantStub()
 
-    def forward(self, x: Tensor) -> Tensor:
-        x = self.quant(x)
-        x = self._forward_impl(x)
-        x = self.dequant(x)
-        return x
 
     def fuse_model(self, is_qat: Optional[bool] = None) -> None:
         r"""Fuse conv/bn/relu modules in shufflenetv2 model
@@ -87,30 +72,6 @@ class QuantizableShuffleNetV2(shufflenetv2.ShuffleNetV2):
                 )
 
 
-def _shufflenetv2(
-    stages_repeats: list[int],
-    stages_out_channels: list[int],
-    *,
-    weights: Optional[WeightsEnum],
-    progress: bool,
-    quantize: bool,
-    **kwargs: Any,
-) -> QuantizableShuffleNetV2:
-    if weights is not None:
-        _ovewrite_named_param(kwargs, "num_classes", len(weights.meta["categories"]))
-        if "backend" in weights.meta:
-            _ovewrite_named_param(kwargs, "backend", weights.meta["backend"])
-    backend = kwargs.pop("backend", "fbgemm")
-
-    model = QuantizableShuffleNetV2(stages_repeats, stages_out_channels, **kwargs)
-    _replace_relu(model)
-    if quantize:
-        quantize_model(model, backend)
-
-    if weights is not None:
-        model.load_state_dict(weights.get_state_dict(progress=progress, check_hash=True))
-
-    return model
 
 
 _COMMON_META = {
@@ -261,10 +222,7 @@ def shufflenet_v2_x0_5(
         :members:
         :noindex:
     """
-    weights = (ShuffleNet_V2_X0_5_QuantizedWeights if quantize else ShuffleNet_V2_X0_5_Weights).verify(weights)
-    return _shufflenetv2(
-        [4, 8, 4], [24, 48, 96, 192, 1024], weights=weights, progress=progress, quantize=quantize, **kwargs
-    )
+    pass
 
 
 @register_model(name="quantized_shufflenet_v2_x1_0")
@@ -317,10 +275,7 @@ def shufflenet_v2_x1_0(
         :members:
         :noindex:
     """
-    weights = (ShuffleNet_V2_X1_0_QuantizedWeights if quantize else ShuffleNet_V2_X1_0_Weights).verify(weights)
-    return _shufflenetv2(
-        [4, 8, 4], [24, 116, 232, 464, 1024], weights=weights, progress=progress, quantize=quantize, **kwargs
-    )
+    pass
 
 
 @register_model(name="quantized_shufflenet_v2_x1_5")
@@ -373,10 +328,7 @@ def shufflenet_v2_x1_5(
         :members:
         :noindex:
     """
-    weights = (ShuffleNet_V2_X1_5_QuantizedWeights if quantize else ShuffleNet_V2_X1_5_Weights).verify(weights)
-    return _shufflenetv2(
-        [4, 8, 4], [24, 176, 352, 704, 1024], weights=weights, progress=progress, quantize=quantize, **kwargs
-    )
+    pass
 
 
 @register_model(name="quantized_shufflenet_v2_x2_0")
@@ -429,7 +381,4 @@ def shufflenet_v2_x2_0(
         :members:
         :noindex:
     """
-    weights = (ShuffleNet_V2_X2_0_QuantizedWeights if quantize else ShuffleNet_V2_X2_0_Weights).verify(weights)
-    return _shufflenetv2(
-        [4, 8, 4], [24, 244, 488, 976, 2048], weights=weights, progress=progress, quantize=quantize, **kwargs
-    )
+    pass

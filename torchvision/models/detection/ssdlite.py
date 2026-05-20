@@ -27,55 +27,10 @@ __all__ = [
 
 
 # Building blocks of SSDlite as described in section 6.2 of MobileNetV2 paper
-def _prediction_block(
-    in_channels: int, out_channels: int, kernel_size: int, norm_layer: Callable[..., nn.Module]
-) -> nn.Sequential:
-    return nn.Sequential(
-        # 3x3 depthwise with stride 1 and padding 1
-        Conv2dNormActivation(
-            in_channels,
-            in_channels,
-            kernel_size=kernel_size,
-            groups=in_channels,
-            norm_layer=norm_layer,
-            activation_layer=nn.ReLU6,
-        ),
-        # 1x1 projetion to output channels
-        nn.Conv2d(in_channels, out_channels, 1),
-    )
 
 
-def _extra_block(in_channels: int, out_channels: int, norm_layer: Callable[..., nn.Module]) -> nn.Sequential:
-    activation = nn.ReLU6
-    intermediate_channels = out_channels // 2
-    return nn.Sequential(
-        # 1x1 projection to half output channels
-        Conv2dNormActivation(
-            in_channels, intermediate_channels, kernel_size=1, norm_layer=norm_layer, activation_layer=activation
-        ),
-        # 3x3 depthwise with stride 2 and padding 1
-        Conv2dNormActivation(
-            intermediate_channels,
-            intermediate_channels,
-            kernel_size=3,
-            stride=2,
-            groups=intermediate_channels,
-            norm_layer=norm_layer,
-            activation_layer=activation,
-        ),
-        # 1x1 projetion to output channels
-        Conv2dNormActivation(
-            intermediate_channels, out_channels, kernel_size=1, norm_layer=norm_layer, activation_layer=activation
-        ),
-    )
 
 
-def _normal_init(conv: nn.Module):
-    for layer in conv.modules():
-        if isinstance(layer, nn.Conv2d):
-            torch.nn.init.normal_(layer.weight, mean=0.0, std=0.03)
-            if layer.bias is not None:
-                torch.nn.init.constant_(layer.bias, 0.0)
 
 
 class SSDLiteHead(nn.Module):
@@ -86,11 +41,6 @@ class SSDLiteHead(nn.Module):
         self.classification_head = SSDLiteClassificationHead(in_channels, num_anchors, num_classes, norm_layer)
         self.regression_head = SSDLiteRegressionHead(in_channels, num_anchors, norm_layer)
 
-    def forward(self, x: list[Tensor]) -> dict[str, Tensor]:
-        return {
-            "bbox_regression": self.regression_head(x),
-            "cls_logits": self.classification_head(x),
-        }
 
 
 class SSDLiteClassificationHead(SSDScoringHead):
@@ -147,18 +97,6 @@ class SSDLiteFeatureExtractorMobileNet(nn.Module):
 
         self.extra = extra
 
-    def forward(self, x: Tensor) -> dict[str, Tensor]:
-        # Get feature maps from backbone and extra. Can't be refactored due to JIT limitations.
-        output = []
-        for block in self.features:
-            x = block(x)
-            output.append(x)
-
-        for block in self.extra:
-            x = block(x)
-            output.append(x)
-
-        return OrderedDict([(str(i), v) for i, v in enumerate(output)])
 
 
 def _mobilenet_extractor(
@@ -261,71 +199,4 @@ def ssdlite320_mobilenet_v3_large(
     .. autoclass:: torchvision.models.detection.SSDLite320_MobileNet_V3_Large_Weights
         :members:
     """
-
-    weights = SSDLite320_MobileNet_V3_Large_Weights.verify(weights)
-    weights_backbone = MobileNet_V3_Large_Weights.verify(weights_backbone)
-
-    if "size" in kwargs:
-        warnings.warn("The size of the model is already fixed; ignoring the parameter.")
-
-    if weights is not None:
-        weights_backbone = None
-        num_classes = _ovewrite_value_param("num_classes", num_classes, len(weights.meta["categories"]))
-    elif num_classes is None:
-        num_classes = 91
-
-    trainable_backbone_layers = _validate_trainable_layers(
-        weights is not None or weights_backbone is not None, trainable_backbone_layers, 6, 6
-    )
-
-    # Enable reduced tail if no pretrained backbone is selected. See Table 6 of MobileNetV3 paper.
-    reduce_tail = weights_backbone is None
-
-    if norm_layer is None:
-        norm_layer = partial(nn.BatchNorm2d, eps=0.001, momentum=0.03)
-
-    backbone = mobilenet_v3_large(
-        weights=weights_backbone, progress=progress, norm_layer=norm_layer, reduced_tail=reduce_tail, **kwargs
-    )
-    if weights_backbone is None:
-        # Change the default initialization scheme if not pretrained
-        _normal_init(backbone)
-    backbone = _mobilenet_extractor(
-        backbone,
-        trainable_backbone_layers,
-        norm_layer,
-    )
-
-    size = (320, 320)
-    anchor_generator = DefaultBoxGenerator([[2, 3] for _ in range(6)], min_ratio=0.2, max_ratio=0.95)
-    out_channels = det_utils.retrieve_out_channels(backbone, size)
-    num_anchors = anchor_generator.num_anchors_per_location()
-    if len(out_channels) != len(anchor_generator.aspect_ratios):
-        raise ValueError(
-            f"The length of the output channels from the backbone {len(out_channels)} do not match the length of the anchor generator aspect ratios {len(anchor_generator.aspect_ratios)}"
-        )
-
-    defaults = {
-        "score_thresh": 0.001,
-        "nms_thresh": 0.55,
-        "detections_per_img": 300,
-        "topk_candidates": 300,
-        # Rescale the input in a way compatible to the backbone:
-        # The following mean/std rescale the data from [0, 1] to [-1, 1]
-        "image_mean": [0.5, 0.5, 0.5],
-        "image_std": [0.5, 0.5, 0.5],
-    }
-    kwargs: Any = {**defaults, **kwargs}
-    model = SSD(
-        backbone,
-        anchor_generator,
-        size,
-        num_classes,
-        head=SSDLiteHead(out_channels, num_anchors, num_classes, norm_layer),
-        **kwargs,
-    )
-
-    if weights is not None:
-        model.load_state_dict(weights.get_state_dict(progress=progress, check_hash=True))
-
-    return model
+    pass

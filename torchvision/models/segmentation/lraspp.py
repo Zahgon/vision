@@ -40,15 +40,6 @@ class LRASPP(nn.Module):
         self.backbone = backbone
         self.classifier = LRASPPHead(low_channels, high_channels, num_classes, inter_channels)
 
-    def forward(self, input: Tensor) -> dict[str, Tensor]:
-        features = self.backbone(input)
-        out = self.classifier(features)
-        out = F.interpolate(out, size=input.shape[-2:], mode="bilinear", align_corners=False)
-
-        result = OrderedDict()
-        result["out"] = out
-
-        return result
 
 
 class LRASPPHead(nn.Module):
@@ -67,30 +58,8 @@ class LRASPPHead(nn.Module):
         self.low_classifier = nn.Conv2d(low_channels, num_classes, 1)
         self.high_classifier = nn.Conv2d(inter_channels, num_classes, 1)
 
-    def forward(self, input: dict[str, Tensor]) -> Tensor:
-        low = input["low"]
-        high = input["high"]
-
-        x = self.cbr(high)
-        s = self.scale(high)
-        x = x * s
-        x = F.interpolate(x, size=low.shape[-2:], mode="bilinear", align_corners=False)
-
-        return self.low_classifier(low) + self.high_classifier(x)
 
 
-def _lraspp_mobilenetv3(backbone: MobileNetV3, num_classes: int) -> LRASPP:
-    backbone = backbone.features
-    # Gather the indices of blocks which are strided. These are the locations of C1, ..., Cn-1 blocks.
-    # The first and last blocks are always included because they are the C0 (conv1) and Cn.
-    stage_indices = [0] + [i for i, b in enumerate(backbone) if getattr(b, "_is_cn", False)] + [len(backbone) - 1]
-    low_pos = stage_indices[-4]  # use C2 here which has output_stride = 8
-    high_pos = stage_indices[-1]  # use C5 which has output_stride = 16
-    low_channels = backbone[low_pos].out_channels
-    high_channels = backbone[high_pos].out_channels
-    backbone = IntermediateLayerGetter(backbone, return_layers={str(low_pos): "low", str(high_pos): "high"})
-
-    return LRASPP(backbone, low_channels, high_channels, num_classes)
 
 
 class LRASPP_MobileNet_V3_Large_Weights(WeightsEnum):
@@ -157,22 +126,4 @@ def lraspp_mobilenet_v3_large(
     .. autoclass:: torchvision.models.segmentation.LRASPP_MobileNet_V3_Large_Weights
         :members:
     """
-    if kwargs.pop("aux_loss", False):
-        raise NotImplementedError("This model does not use auxiliary loss")
-
-    weights = LRASPP_MobileNet_V3_Large_Weights.verify(weights)
-    weights_backbone = MobileNet_V3_Large_Weights.verify(weights_backbone)
-
-    if weights is not None:
-        weights_backbone = None
-        num_classes = _ovewrite_value_param("num_classes", num_classes, len(weights.meta["categories"]))
-    elif num_classes is None:
-        num_classes = 21
-
-    backbone = mobilenet_v3_large(weights=weights_backbone, dilated=True)
-    model = _lraspp_mobilenetv3(backbone, num_classes)
-
-    if weights is not None:
-        model.load_state_dict(weights.get_state_dict(progress=progress, check_hash=True))
-
-    return model
+    pass

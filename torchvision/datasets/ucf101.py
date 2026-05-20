@@ -101,22 +101,7 @@ class UCF101(VisionDataset):
         self.video_clips = video_clips.subset(self.indices)
         self.transform = transform
 
-    @property
-    def metadata(self) -> dict[str, Any]:
-        return self.full_video_clips.metadata
 
-    def _select_fold(self, video_list: list[str], annotation_path: str, fold: int, train: bool) -> list[int]:
-        name = "train" if train else "test"
-        name = f"{name}list{fold:02d}.txt"
-        f = os.path.join(annotation_path, name)
-        selected_files = set()
-        with open(f) as fid:
-            data = fid.readlines()
-            data = [x.strip().split(" ")[0] for x in data]
-            data = [os.path.join(self.root, *x.split("/")) for x in data]
-            selected_files.update(data)
-        indices = [i for i in range(len(video_list)) if video_list[i] in selected_files]
-        return indices
 
     def __len__(self) -> int:
         return self.video_clips.num_clips()

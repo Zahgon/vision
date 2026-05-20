@@ -55,82 +55,12 @@ class AnchorGenerator(nn.Module):
     # For every (aspect_ratios, scales) combination, output a zero-centered anchor with those values.
     # (scales, aspect_ratios) are usually an element of zip(self.scales, self.aspect_ratios)
     # This method assumes aspect ratio = height / width for an anchor.
-    def generate_anchors(
-        self,
-        scales: list[int],
-        aspect_ratios: list[float],
-        dtype: torch.dtype = torch.float32,
-        device: torch.device = torch.device("cpu"),
-    ) -> Tensor:
-        scales = torch.as_tensor(scales, dtype=dtype, device=device)
-        aspect_ratios = torch.as_tensor(aspect_ratios, dtype=dtype, device=device)
-        h_ratios = torch.sqrt(aspect_ratios)
-        w_ratios = 1 / h_ratios
 
-        ws = (w_ratios[:, None] * scales[None, :]).view(-1)
-        hs = (h_ratios[:, None] * scales[None, :]).view(-1)
 
-        base_anchors = torch.stack([-ws, -hs, ws, hs], dim=1) / 2
-        return base_anchors.round()
-
-    def set_cell_anchors(self, dtype: torch.dtype, device: torch.device):
-        self.cell_anchors = [cell_anchor.to(dtype=dtype, device=device) for cell_anchor in self.cell_anchors]
-
-    def num_anchors_per_location(self) -> list[int]:
-        return [len(s) * len(a) for s, a in zip(self.sizes, self.aspect_ratios)]
 
     # For every combination of (a, (g, s), i) in (self.cell_anchors, zip(grid_sizes, strides), 0:2),
     # output g[i] anchors that are s[i] distance apart in direction i, with the same dimensions as a.
-    def grid_anchors(self, grid_sizes: list[list[int]], strides: list[list[Tensor]]) -> list[Tensor]:
-        anchors = []
-        cell_anchors = self.cell_anchors
-        torch._assert(cell_anchors is not None, "cell_anchors should not be None")
-        torch._assert(
-            len(grid_sizes) == len(strides) == len(cell_anchors),
-            "Anchors should be Tuple[Tuple[int]] because each feature "
-            "map could potentially have different sizes and aspect ratios. "
-            "There needs to be a match between the number of "
-            "feature maps passed and the number of sizes / aspect ratios specified.",
-        )
 
-        for size, stride, base_anchors in zip(grid_sizes, strides, cell_anchors):
-            grid_height, grid_width = size
-            stride_height, stride_width = stride
-            device = base_anchors.device
-
-            # For output anchor, compute [x_center, y_center, x_center, y_center]
-            shifts_x = torch.arange(0, grid_width, dtype=torch.int32, device=device) * stride_width
-            shifts_y = torch.arange(0, grid_height, dtype=torch.int32, device=device) * stride_height
-            shift_y, shift_x = torch.meshgrid(shifts_y, shifts_x, indexing="ij")
-            shift_x = shift_x.reshape(-1)
-            shift_y = shift_y.reshape(-1)
-            shifts = torch.stack((shift_x, shift_y, shift_x, shift_y), dim=1)
-
-            # For every (base anchor, output anchor) pair,
-            # offset each zero-centered base anchor by the center of the output anchor.
-            anchors.append((shifts.view(-1, 1, 4) + base_anchors.view(1, -1, 4)).reshape(-1, 4))
-
-        return anchors
-
-    def forward(self, image_list: ImageList, feature_maps: list[Tensor]) -> list[Tensor]:
-        grid_sizes = [feature_map.shape[-2:] for feature_map in feature_maps]
-        image_size = image_list.tensors.shape[-2:]
-        dtype, device = feature_maps[0].dtype, feature_maps[0].device
-        strides = [
-            [
-                torch.empty((), dtype=torch.int64, device=device).fill_(image_size[0] // g[0]),
-                torch.empty((), dtype=torch.int64, device=device).fill_(image_size[1] // g[1]),
-            ]
-            for g in grid_sizes
-        ]
-        self.set_cell_anchors(dtype, device)
-        anchors_over_all_feature_maps = self.grid_anchors(grid_sizes, strides)
-        anchors: list[list[torch.Tensor]] = []
-        for _ in range(len(image_list.image_sizes)):
-            anchors_in_image = [anchors_per_feature_map for anchors_per_feature_map in anchors_over_all_feature_maps]
-            anchors.append(anchors_in_image)
-        anchors = [torch.cat(anchors_per_image) for anchors_per_image in anchors]
-        return anchors
 
 
 class DefaultBoxGenerator(nn.Module):
@@ -181,59 +111,9 @@ class DefaultBoxGenerator(nn.Module):
 
         self._wh_pairs = self._generate_wh_pairs(num_outputs)
 
-    def _generate_wh_pairs(
-        self, num_outputs: int, dtype: torch.dtype = torch.float32, device: torch.device = torch.device("cpu")
-    ) -> list[Tensor]:
-        _wh_pairs: list[Tensor] = []
-        for k in range(num_outputs):
-            # Adding the 2 default width-height pairs for aspect ratio 1 and scale s'k
-            s_k = self.scales[k]
-            s_prime_k = math.sqrt(self.scales[k] * self.scales[k + 1])
-            wh_pairs = [[s_k, s_k], [s_prime_k, s_prime_k]]
 
-            # Adding 2 pairs for each aspect ratio of the feature map k
-            for ar in self.aspect_ratios[k]:
-                sq_ar = math.sqrt(ar)
-                w = self.scales[k] * sq_ar
-                h = self.scales[k] / sq_ar
-                wh_pairs.extend([[w, h], [h, w]])
-
-            _wh_pairs.append(torch.as_tensor(wh_pairs, dtype=dtype, device=device))
-        return _wh_pairs
-
-    def num_anchors_per_location(self) -> list[int]:
-        # Estimate num of anchors based on aspect ratios: 2 default boxes + 2 * ratios of feaure map.
-        return [2 + 2 * len(r) for r in self.aspect_ratios]
 
     # Default Boxes calculation based on page 6 of SSD paper
-    def _grid_default_boxes(
-        self, grid_sizes: list[list[int]], image_size: list[int], dtype: torch.dtype = torch.float32
-    ) -> Tensor:
-        default_boxes = []
-        for k, f_k in enumerate(grid_sizes):
-            # Now add the default boxes for each width-height pair
-            if self.steps is not None:
-                x_f_k = image_size[1] / self.steps[k]
-                y_f_k = image_size[0] / self.steps[k]
-            else:
-                y_f_k, x_f_k = f_k
-
-            shifts_x = ((torch.arange(0, f_k[1]) + 0.5) / x_f_k).to(dtype=dtype)
-            shifts_y = ((torch.arange(0, f_k[0]) + 0.5) / y_f_k).to(dtype=dtype)
-            shift_y, shift_x = torch.meshgrid(shifts_y, shifts_x, indexing="ij")
-            shift_x = shift_x.reshape(-1)
-            shift_y = shift_y.reshape(-1)
-
-            shifts = torch.stack((shift_x, shift_y) * len(self._wh_pairs[k]), dim=-1).reshape(-1, 2)
-            # Clipping the default boxes while the boxes are encoded in format (cx, cy, w, h)
-            _wh_pair = self._wh_pairs[k].clamp(min=0, max=1) if self.clip else self._wh_pairs[k]
-            wh_pairs = _wh_pair.repeat((f_k[0] * f_k[1]), 1)
-
-            default_box = torch.cat((shifts, wh_pairs), dim=1)
-
-            default_boxes.append(default_box)
-
-        return torch.cat(default_boxes, dim=0)
 
     def __repr__(self) -> str:
         s = (
@@ -246,23 +126,3 @@ class DefaultBoxGenerator(nn.Module):
         )
         return s
 
-    def forward(self, image_list: ImageList, feature_maps: list[Tensor]) -> list[Tensor]:
-        grid_sizes = [feature_map.shape[-2:] for feature_map in feature_maps]
-        image_size = image_list.tensors.shape[-2:]
-        dtype, device = feature_maps[0].dtype, feature_maps[0].device
-        default_boxes = self._grid_default_boxes(grid_sizes, image_size, dtype=dtype)
-        default_boxes = default_boxes.to(device)
-
-        dboxes = []
-        x_y_size = torch.tensor([image_size[1], image_size[0]], device=default_boxes.device)
-        for _ in image_list.image_sizes:
-            dboxes_in_image = default_boxes
-            dboxes_in_image = torch.cat(
-                [
-                    (dboxes_in_image[:, :2] - 0.5 * dboxes_in_image[:, 2:]) * x_y_size,
-                    (dboxes_in_image[:, :2] + 0.5 * dboxes_in_image[:, 2:]) * x_y_size,
-                ],
-                -1,
-            )
-            dboxes.append(dboxes_in_image)
-        return dboxes

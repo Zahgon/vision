@@ -74,8 +74,6 @@ class RenderedSST2(VisionDataset):
 
         return image, label
 
-    def extra_repr(self) -> str:
-        return f"split={self._split}"
 
     def _check_exists(self) -> bool:
         for class_label in set(self.classes):

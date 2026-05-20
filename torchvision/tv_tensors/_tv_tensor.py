@@ -22,32 +22,7 @@ class TVTensor(torch.Tensor):
     :ref:`sphx_glr_auto_examples_transforms_plot_custom_tv_tensors.py` for details.
     """
 
-    @staticmethod
-    def _to_tensor(
-        data: Any,
-        dtype: torch.dtype | None = None,
-        device: torch.device | str | int | None = None,
-        requires_grad: bool | None = None,
-    ) -> torch.Tensor:
-        if requires_grad is None:
-            requires_grad = data.requires_grad if isinstance(data, torch.Tensor) else False
-        return torch.as_tensor(data, dtype=dtype, device=device).requires_grad_(requires_grad)
 
-    @classmethod
-    def _wrap_output(
-        cls,
-        output: torch.Tensor,
-        args: Sequence[Any] = (),
-        kwargs: Mapping[str, Any] | None = None,
-    ) -> torch.Tensor:
-        # Same as torch._tensor._convert
-        if isinstance(output, torch.Tensor) and not isinstance(output, cls):
-            output = output.as_subclass(cls)
-
-        if isinstance(output, (tuple, list)):
-            # Also handles things like namedtuples
-            output = type(output)(cls._wrap_output(part, args, kwargs) for part in output)
-        return output
 
     @classmethod
     def wrap(cls, tensor: torch.Tensor, like: TVTensor, **kwargs: Any) -> TVTensor:
@@ -100,23 +75,10 @@ class TVTensor(torch.Tensor):
 
         return output
 
-    def _make_repr(self, **kwargs: Any) -> str:
-        # This is a poor man's implementation of the proposal in https://github.com/pytorch/pytorch/issues/76532.
-        # If that ever gets implemented, remove this in favor of the solution on the `torch.Tensor` class.
-        extra_repr = ", ".join(f"{key}={value}" for key, value in kwargs.items())
-        return f"{super().__repr__()[:-1]}, {extra_repr})"
 
     # Add properties for common attributes like shape, dtype, device, ndim etc
     # this way we return the result without passing into __torch_function__
-    @property
-    def shape(self) -> _size:  # type: ignore[override]
-        with DisableTorchFunctionSubclass():
-            return super().shape
 
-    @property
-    def ndim(self) -> int:  # type: ignore[override]
-        with DisableTorchFunctionSubclass():
-            return super().ndim
 
     @property
     def device(self, *args: Any, **kwargs: Any) -> _device:  # type: ignore[override]

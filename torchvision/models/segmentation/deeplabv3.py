@@ -76,11 +76,6 @@ class ASPPPooling(nn.Sequential):
             nn.ReLU(),
         )
 
-    def forward(self, x: torch.Tensor) -> torch.Tensor:
-        size = x.shape[-2:]
-        for mod in self:
-            x = mod(x)
-        return F.interpolate(x, size=size, mode="bilinear", align_corners=False)
 
 
 class ASPP(nn.Module):
@@ -106,27 +101,8 @@ class ASPP(nn.Module):
             nn.Dropout(0.5),
         )
 
-    def forward(self, x: torch.Tensor) -> torch.Tensor:
-        _res = []
-        for conv in self.convs:
-            _res.append(conv(x))
-        res = torch.cat(_res, dim=1)
-        return self.project(res)
 
 
-def _deeplabv3_resnet(
-    backbone: ResNet,
-    num_classes: int,
-    aux: Optional[bool],
-) -> DeepLabV3:
-    return_layers = {"layer4": "out"}
-    if aux:
-        return_layers["layer3"] = "aux"
-    backbone = IntermediateLayerGetter(backbone, return_layers=return_layers)
-
-    aux_classifier = FCNHead(1024, num_classes) if aux else None
-    classifier = DeepLabHead(2048, num_classes)
-    return DeepLabV3(backbone, classifier, aux_classifier)
 
 
 _COMMON_META = {
@@ -202,27 +178,6 @@ class DeepLabV3_MobileNet_V3_Large_Weights(WeightsEnum):
     DEFAULT = COCO_WITH_VOC_LABELS_V1
 
 
-def _deeplabv3_mobilenetv3(
-    backbone: MobileNetV3,
-    num_classes: int,
-    aux: Optional[bool],
-) -> DeepLabV3:
-    backbone = backbone.features
-    # Gather the indices of blocks which are strided. These are the locations of C1, ..., Cn-1 blocks.
-    # The first and last blocks are always included because they are the C0 (conv1) and Cn.
-    stage_indices = [0] + [i for i, b in enumerate(backbone) if getattr(b, "_is_cn", False)] + [len(backbone) - 1]
-    out_pos = stage_indices[-1]  # use C5 which has output_stride = 16
-    out_inplanes = backbone[out_pos].out_channels
-    aux_pos = stage_indices[-4]  # use C2 here which has output_stride = 8
-    aux_inplanes = backbone[aux_pos].out_channels
-    return_layers = {str(out_pos): "out"}
-    if aux:
-        return_layers[str(aux_pos)] = "aux"
-    backbone = IntermediateLayerGetter(backbone, return_layers=return_layers)
-
-    aux_classifier = FCNHead(aux_inplanes, num_classes) if aux else None
-    classifier = DeepLabHead(out_inplanes, num_classes)
-    return DeepLabV3(backbone, classifier, aux_classifier)
 
 
 @register_model()
@@ -262,23 +217,7 @@ def deeplabv3_resnet50(
     .. autoclass:: torchvision.models.segmentation.DeepLabV3_ResNet50_Weights
         :members:
     """
-    weights = DeepLabV3_ResNet50_Weights.verify(weights)
-    weights_backbone = ResNet50_Weights.verify(weights_backbone)
-
-    if weights is not None:
-        weights_backbone = None
-        num_classes = _ovewrite_value_param("num_classes", num_classes, len(weights.meta["categories"]))
-        aux_loss = _ovewrite_value_param("aux_loss", aux_loss, True)
-    elif num_classes is None:
-        num_classes = 21
-
-    backbone = resnet50(weights=weights_backbone, replace_stride_with_dilation=[False, True, True])
-    model = _deeplabv3_resnet(backbone, num_classes, aux_loss)
-
-    if weights is not None:
-        model.load_state_dict(weights.get_state_dict(progress=progress, check_hash=True))
-
-    return model
+    pass
 
 
 @register_model()
@@ -318,23 +257,7 @@ def deeplabv3_resnet101(
     .. autoclass:: torchvision.models.segmentation.DeepLabV3_ResNet101_Weights
         :members:
     """
-    weights = DeepLabV3_ResNet101_Weights.verify(weights)
-    weights_backbone = ResNet101_Weights.verify(weights_backbone)
-
-    if weights is not None:
-        weights_backbone = None
-        num_classes = _ovewrite_value_param("num_classes", num_classes, len(weights.meta["categories"]))
-        aux_loss = _ovewrite_value_param("aux_loss", aux_loss, True)
-    elif num_classes is None:
-        num_classes = 21
-
-    backbone = resnet101(weights=weights_backbone, replace_stride_with_dilation=[False, True, True])
-    model = _deeplabv3_resnet(backbone, num_classes, aux_loss)
-
-    if weights is not None:
-        model.load_state_dict(weights.get_state_dict(progress=progress, check_hash=True))
-
-    return model
+    pass
 
 
 @register_model()
@@ -372,20 +295,4 @@ def deeplabv3_mobilenet_v3_large(
     .. autoclass:: torchvision.models.segmentation.DeepLabV3_MobileNet_V3_Large_Weights
         :members:
     """
-    weights = DeepLabV3_MobileNet_V3_Large_Weights.verify(weights)
-    weights_backbone = MobileNet_V3_Large_Weights.verify(weights_backbone)
-
-    if weights is not None:
-        weights_backbone = None
-        num_classes = _ovewrite_value_param("num_classes", num_classes, len(weights.meta["categories"]))
-        aux_loss = _ovewrite_value_param("aux_loss", aux_loss, True)
-    elif num_classes is None:
-        num_classes = 21
-
-    backbone = mobilenet_v3_large(weights=weights_backbone, dilated=True)
-    model = _deeplabv3_mobilenetv3(backbone, num_classes, aux_loss)
-
-    if weights is not None:
-        model.load_state_dict(weights.get_state_dict(progress=progress, check_hash=True))
-
-    return model
+    pass

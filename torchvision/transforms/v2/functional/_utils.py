@@ -18,19 +18,6 @@ _KERNEL_REGISTRY: dict[Callable, dict[type, Callable]] = {}
 
 
 def _kernel_tv_tensor_wrapper(kernel):
-    @functools.wraps(kernel)
-    def wrapper(inpt, *args, **kwargs):
-        # If you're wondering whether we could / should get rid of this wrapper,
-        # the answer is no: we want to pass pure Tensors to avoid the overhead
-        # of the __torch_function__ machinery. Note that this is always valid,
-        # regardless of whether we override __torch_function__ in our base class
-        # or not.
-        # Also, even if we didn't call `as_subclass` here, we would still need
-        # this wrapper to call wrap(), because the TVTensor type would be
-        # lost after the first operation due to our own __torch_function__
-        # logic.
-        output = kernel(inpt.as_subclass(torch.Tensor), *args, **kwargs)
-        return tv_tensors.wrap(output, like=inpt)
 
     return wrapper
 
@@ -40,13 +27,6 @@ def _register_kernel_internal(functional, input_type, *, tv_tensor_wrapper=True)
     if input_type in registry:
         raise ValueError(f"Functional {functional} already has a kernel registered for type {input_type}.")
 
-    def decorator(kernel):
-        registry[input_type] = (
-            _kernel_tv_tensor_wrapper(kernel)
-            if issubclass(input_type, tv_tensors.TVTensor) and tv_tensor_wrapper
-            else kernel
-        )
-        return kernel
 
     return decorator
 
@@ -127,16 +107,8 @@ def _register_five_ten_crop_kernel_internal(functional, input_type):
         raise TypeError(f"Functional '{functional}' already has a kernel registered for type '{input_type}'.")
 
     def wrap(kernel):
-        @functools.wraps(kernel)
-        def wrapper(inpt, *args, **kwargs):
-            output = kernel(inpt, *args, **kwargs)
-            container_type = type(output)
-            return container_type(tv_tensors.wrap(o, like=inpt) for o in output)
 
         return wrapper
 
-    def decorator(kernel):
-        registry[input_type] = wrap(kernel) if issubclass(input_type, tv_tensors.TVTensor) else kernel
-        return kernel
 
     return decorator

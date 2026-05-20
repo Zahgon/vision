@@ -68,9 +68,6 @@ def horizontal_flip_image(image: torch.Tensor) -> torch.Tensor:
     return image.flip(-1)
 
 
-@_register_kernel_internal(horizontal_flip, PIL.Image.Image)
-def _horizontal_flip_image_pil(image: PIL.Image.Image) -> PIL.Image.Image:
-    return _FP.hflip(image)
 
 
 @_register_kernel_internal(horizontal_flip, tv_tensors.Mask)
@@ -85,10 +82,6 @@ def horizontal_flip_keypoints(keypoints: torch.Tensor, canvas_size: tuple[int, i
     return keypoints.reshape(shape)
 
 
-@_register_kernel_internal(horizontal_flip, tv_tensors.KeyPoints, tv_tensor_wrapper=False)
-def _horizontal_flip_keypoints_dispatch(keypoints: tv_tensors.KeyPoints):
-    out = horizontal_flip_keypoints(keypoints.as_subclass(torch.Tensor), canvas_size=keypoints.canvas_size)
-    return tv_tensors.wrap(out, like=keypoints)
 
 
 def horizontal_flip_bounding_boxes(
@@ -126,12 +119,6 @@ def horizontal_flip_bounding_boxes(
     return bounding_boxes.reshape(shape)
 
 
-@_register_kernel_internal(horizontal_flip, tv_tensors.BoundingBoxes, tv_tensor_wrapper=False)
-def _horizontal_flip_bounding_boxes_dispatch(inpt: tv_tensors.BoundingBoxes) -> tv_tensors.BoundingBoxes:
-    output = horizontal_flip_bounding_boxes(
-        inpt.as_subclass(torch.Tensor), format=inpt.format, canvas_size=inpt.canvas_size
-    )
-    return tv_tensors.wrap(output, like=inpt)
 
 
 @_register_kernel_internal(horizontal_flip, tv_tensors.Video)
@@ -156,9 +143,6 @@ def vertical_flip_image(image: torch.Tensor) -> torch.Tensor:
     return image.flip(-2)
 
 
-@_register_kernel_internal(vertical_flip, PIL.Image.Image)
-def _vertical_flip_image_pil(image: PIL.Image.Image) -> PIL.Image.Image:
-    return _FP.vflip(image)
 
 
 @_register_kernel_internal(vertical_flip, tv_tensors.Mask)
@@ -208,18 +192,8 @@ def vertical_flip_bounding_boxes(
     return bounding_boxes.reshape(shape)
 
 
-@_register_kernel_internal(vertical_flip, tv_tensors.KeyPoints, tv_tensor_wrapper=False)
-def _vertical_flip_keypoints_dispatch(inpt: tv_tensors.KeyPoints) -> tv_tensors.KeyPoints:
-    output = vertical_flip_keypoints(inpt.as_subclass(torch.Tensor), canvas_size=inpt.canvas_size)
-    return tv_tensors.wrap(output, like=inpt)
 
 
-@_register_kernel_internal(vertical_flip, tv_tensors.BoundingBoxes, tv_tensor_wrapper=False)
-def _vertical_flip_bounding_boxes_dispatch(inpt: tv_tensors.BoundingBoxes) -> tv_tensors.BoundingBoxes:
-    output = vertical_flip_bounding_boxes(
-        inpt.as_subclass(torch.Tensor), format=inpt.format, canvas_size=inpt.canvas_size
-    )
-    return tv_tensors.wrap(output, like=inpt)
 
 
 @_register_kernel_internal(vertical_flip, tv_tensors.Video)
@@ -362,38 +336,8 @@ def resize_image(
     return image.reshape(shape[:-3] + (num_channels, new_height, new_width))
 
 
-def _resize_image_pil(
-    image: PIL.Image.Image,
-    size: Union[Sequence[int], int],
-    interpolation: Union[str, InterpolationMode, int] = InterpolationMode.BILINEAR,
-    max_size: Optional[int] = None,
-) -> PIL.Image.Image:
-    old_height, old_width = image.height, image.width
-    new_height, new_width = _compute_resized_output_size(
-        (old_height, old_width),
-        size=size,  # type: ignore[arg-type]
-        max_size=max_size,
-    )
-
-    interpolation = _check_interpolation(interpolation)
-
-    if (new_height, new_width) == (old_height, old_width):
-        return image
-
-    return image.resize((new_width, new_height), resample=pil_modes_mapping[interpolation])
 
 
-@_register_kernel_internal(resize, PIL.Image.Image)
-def __resize_image_pil_dispatch(
-    image: PIL.Image.Image,
-    size: Union[Sequence[int], int],
-    interpolation: Union[str, InterpolationMode, int] = InterpolationMode.BILINEAR,
-    max_size: Optional[int] = None,
-    antialias: Optional[bool] = True,
-) -> PIL.Image.Image:
-    if antialias is False:
-        warnings.warn("Anti-alias option is always applied for PIL Image input. Argument antialias is ignored.")
-    return _resize_image_pil(image, size=size, interpolation=interpolation, max_size=max_size)
 
 
 def resize_mask(mask: torch.Tensor, size: Optional[list[int]], max_size: Optional[int] = None) -> torch.Tensor:
@@ -411,12 +355,6 @@ def resize_mask(mask: torch.Tensor, size: Optional[list[int]], max_size: Optiona
     return output
 
 
-@_register_kernel_internal(resize, tv_tensors.Mask, tv_tensor_wrapper=False)
-def _resize_mask_dispatch(
-    inpt: tv_tensors.Mask, size: list[int], max_size: Optional[int] = None, **kwargs: Any
-) -> tv_tensors.Mask:
-    output = resize_mask(inpt.as_subclass(torch.Tensor), size, max_size=max_size)
-    return tv_tensors.wrap(output, like=inpt)
 
 
 def resize_keypoints(
@@ -439,20 +377,6 @@ def resize_keypoints(
     return keypoints, (new_height, new_width)
 
 
-@_register_kernel_internal(resize, tv_tensors.KeyPoints, tv_tensor_wrapper=False)
-def _resize_keypoints_dispatch(
-    keypoints: tv_tensors.KeyPoints,
-    size: Optional[list[int]],
-    max_size: Optional[int] = None,
-    **kwargs: Any,
-) -> tv_tensors.KeyPoints:
-    out, canvas_size = resize_keypoints(
-        keypoints.as_subclass(torch.Tensor),
-        size,
-        canvas_size=keypoints.canvas_size,
-        max_size=max_size,
-    )
-    return tv_tensors.wrap(out, like=keypoints, canvas_size=canvas_size)
 
 
 def _parallelogram_to_bounding_boxes(parallelogram: torch.Tensor) -> torch.Tensor:
@@ -571,19 +495,6 @@ def resize_bounding_boxes(
         )
 
 
-@_register_kernel_internal(resize, tv_tensors.BoundingBoxes, tv_tensor_wrapper=False)
-def _resize_bounding_boxes_dispatch(
-    inpt: tv_tensors.BoundingBoxes, size: Optional[list[int]], max_size: Optional[int] = None, **kwargs: Any
-) -> tv_tensors.BoundingBoxes:
-    output, canvas_size = resize_bounding_boxes(
-        inpt.as_subclass(torch.Tensor),
-        format=inpt.format,
-        canvas_size=inpt.canvas_size,
-        size=size,
-        max_size=max_size,
-        clamping_mode=inpt.clamping_mode,
-    )
-    return tv_tensors.wrap(output, like=inpt, canvas_size=canvas_size)
 
 
 @_register_kernel_internal(resize, tv_tensors.Video)
@@ -955,29 +866,6 @@ def affine_image(
     return _apply_grid_transform(image, grid, interpolation.value, fill=fill)
 
 
-@_register_kernel_internal(affine, PIL.Image.Image)
-def _affine_image_pil(
-    image: PIL.Image.Image,
-    angle: Union[int, float],
-    translate: list[float],
-    scale: float,
-    shear: list[float],
-    interpolation: Union[str, InterpolationMode, int] = InterpolationMode.NEAREST,
-    fill: _FillTypeJIT = None,
-    center: Optional[list[float]] = None,
-) -> PIL.Image.Image:
-    interpolation = _check_interpolation(interpolation)
-    angle, translate, shear, center = _affine_parse_args(angle, translate, scale, shear, interpolation, center)
-
-    # center = (img_size[0] * 0.5 + 0.5, img_size[1] * 0.5 + 0.5)
-    # it is visually better to estimate the center without 0.5 offset
-    # otherwise image rotated by 90 degrees is shifted vs output image of torch.rot90 or F_t.affine
-    if center is None:
-        height, width = _get_size_image_pil(image)
-        center = [width * 0.5, height * 0.5]
-    matrix = _get_inverse_affine_matrix(center, angle, translate, scale, shear)
-
-    return _FP.affine(image, matrix, interpolation=pil_modes_mapping[interpolation], fill=fill)
 
 
 # TODO: Consider merging/unifying this with the bbox implementation
@@ -1075,26 +963,6 @@ def affine_keypoints(
     )
 
 
-@_register_kernel_internal(affine, tv_tensors.KeyPoints, tv_tensor_wrapper=False)
-def _affine_keypoints_dispatch(
-    inpt: tv_tensors.KeyPoints,
-    angle: Union[int, float],
-    translate: list[float],
-    scale: float,
-    shear: list[float],
-    center: Optional[list[float]] = None,
-    **kwargs,
-) -> tv_tensors.KeyPoints:
-    output, canvas_size = affine_keypoints(
-        inpt.as_subclass(torch.Tensor),
-        canvas_size=inpt.canvas_size,
-        angle=angle,
-        translate=translate,
-        scale=scale,
-        shear=shear,
-        center=center,
-    )
-    return tv_tensors.wrap(output, like=inpt, canvas_size=canvas_size)
 
 
 def _affine_bounding_boxes_with_expand(
@@ -1224,28 +1092,6 @@ def affine_bounding_boxes(
     return out_box
 
 
-@_register_kernel_internal(affine, tv_tensors.BoundingBoxes, tv_tensor_wrapper=False)
-def _affine_bounding_boxes_dispatch(
-    inpt: tv_tensors.BoundingBoxes,
-    angle: Union[int, float],
-    translate: list[float],
-    scale: float,
-    shear: list[float],
-    center: Optional[list[float]] = None,
-    **kwargs,
-) -> tv_tensors.BoundingBoxes:
-    output = affine_bounding_boxes(
-        inpt.as_subclass(torch.Tensor),
-        format=inpt.format,
-        canvas_size=inpt.canvas_size,
-        angle=angle,
-        translate=translate,
-        scale=scale,
-        shear=shear,
-        center=center,
-        clamping_mode=inpt.clamping_mode,
-    )
-    return tv_tensors.wrap(output, like=inpt)
 
 
 def affine_mask(
@@ -1280,27 +1126,6 @@ def affine_mask(
     return output
 
 
-@_register_kernel_internal(affine, tv_tensors.Mask, tv_tensor_wrapper=False)
-def _affine_mask_dispatch(
-    inpt: tv_tensors.Mask,
-    angle: Union[int, float],
-    translate: list[float],
-    scale: float,
-    shear: list[float],
-    fill: _FillTypeJIT = None,
-    center: Optional[list[float]] = None,
-    **kwargs,
-) -> tv_tensors.Mask:
-    output = affine_mask(
-        inpt.as_subclass(torch.Tensor),
-        angle=angle,
-        translate=translate,
-        scale=scale,
-        shear=shear,
-        fill=fill,
-        center=center,
-    )
-    return tv_tensors.wrap(output, like=inpt)
 
 
 @_register_kernel_internal(affine, tv_tensors.Video)
@@ -1393,20 +1218,6 @@ def rotate_image(
     return _apply_grid_transform(image, grid, interpolation.value, fill=fill)
 
 
-@_register_kernel_internal(rotate, PIL.Image.Image)
-def _rotate_image_pil(
-    image: PIL.Image.Image,
-    angle: float,
-    interpolation: Union[str, InterpolationMode, int] = InterpolationMode.NEAREST,
-    expand: bool = False,
-    center: Optional[list[float]] = None,
-    fill: _FillTypeJIT = None,
-) -> PIL.Image.Image:
-    interpolation = _check_interpolation(interpolation)
-
-    return _FP.rotate(
-        image, angle, interpolation=pil_modes_mapping[interpolation], expand=expand, fill=fill, center=center  # type: ignore[arg-type]
-    )
 
 
 def rotate_keypoints(
@@ -1428,14 +1239,6 @@ def rotate_keypoints(
     )
 
 
-@_register_kernel_internal(rotate, tv_tensors.KeyPoints, tv_tensor_wrapper=False)
-def _rotate_keypoints_dispatch(
-    inpt: tv_tensors.KeyPoints, angle: float, expand: bool = False, center: Optional[list[float]] = None, **kwargs
-) -> tv_tensors.KeyPoints:
-    output, canvas_size = rotate_keypoints(
-        inpt, canvas_size=inpt.canvas_size, angle=angle, center=center, expand=expand
-    )
-    return tv_tensors.wrap(output, like=inpt, canvas_size=canvas_size)
 
 
 def rotate_bounding_boxes(
@@ -1461,20 +1264,6 @@ def rotate_bounding_boxes(
     )
 
 
-@_register_kernel_internal(rotate, tv_tensors.BoundingBoxes, tv_tensor_wrapper=False)
-def _rotate_bounding_boxes_dispatch(
-    inpt: tv_tensors.BoundingBoxes, angle: float, expand: bool = False, center: Optional[list[float]] = None, **kwargs
-) -> tv_tensors.BoundingBoxes:
-    output, canvas_size = rotate_bounding_boxes(
-        inpt.as_subclass(torch.Tensor),
-        format=inpt.format,
-        canvas_size=inpt.canvas_size,
-        angle=angle,
-        expand=expand,
-        center=center,
-        clamping_mode=inpt.clamping_mode,
-    )
-    return tv_tensors.wrap(output, like=inpt, canvas_size=canvas_size)
 
 
 def rotate_mask(
@@ -1505,17 +1294,6 @@ def rotate_mask(
     return output
 
 
-@_register_kernel_internal(rotate, tv_tensors.Mask, tv_tensor_wrapper=False)
-def _rotate_mask_dispatch(
-    inpt: tv_tensors.Mask,
-    angle: float,
-    expand: bool = False,
-    center: Optional[list[float]] = None,
-    fill: _FillTypeJIT = None,
-    **kwargs,
-) -> tv_tensors.Mask:
-    output = rotate_mask(inpt.as_subclass(torch.Tensor), angle=angle, expand=expand, fill=fill, center=center)
-    return tv_tensors.wrap(output, like=inpt)
 
 
 @_register_kernel_internal(rotate, tv_tensors.Video)
@@ -1718,17 +1496,6 @@ def pad_keypoints(
     return keypoints + pad, canvas_size
 
 
-@_register_kernel_internal(pad, tv_tensors.KeyPoints, tv_tensor_wrapper=False)
-def _pad_keypoints_dispatch(
-    keypoints: tv_tensors.KeyPoints, padding: list[int], padding_mode: str = "constant", **kwargs
-) -> tv_tensors.KeyPoints:
-    output, canvas_size = pad_keypoints(
-        keypoints.as_subclass(torch.Tensor),
-        canvas_size=keypoints.canvas_size,
-        padding=padding,
-        padding_mode=padding_mode,
-    )
-    return tv_tensors.wrap(output, like=keypoints, canvas_size=canvas_size)
 
 
 def pad_bounding_boxes(
@@ -1766,19 +1533,6 @@ def pad_bounding_boxes(
     )
 
 
-@_register_kernel_internal(pad, tv_tensors.BoundingBoxes, tv_tensor_wrapper=False)
-def _pad_bounding_boxes_dispatch(
-    inpt: tv_tensors.BoundingBoxes, padding: list[int], padding_mode: str = "constant", **kwargs
-) -> tv_tensors.BoundingBoxes:
-    output, canvas_size = pad_bounding_boxes(
-        inpt.as_subclass(torch.Tensor),
-        format=inpt.format,
-        canvas_size=inpt.canvas_size,
-        padding=padding,
-        padding_mode=padding_mode,
-        clamping_mode=inpt.clamping_mode,
-    )
-    return tv_tensors.wrap(output, like=inpt, canvas_size=canvas_size)
 
 
 @_register_kernel_internal(pad, tv_tensors.Video)
@@ -1840,12 +1594,6 @@ def crop_keypoints(
     return keypoints, canvas_size
 
 
-@_register_kernel_internal(crop, tv_tensors.KeyPoints, tv_tensor_wrapper=False)
-def _crop_keypoints_dispatch(
-    inpt: tv_tensors.KeyPoints, top: int, left: int, height: int, width: int
-) -> tv_tensors.KeyPoints:
-    output, canvas_size = crop_keypoints(inpt.as_subclass(torch.Tensor), top=top, left=left, height=height, width=width)
-    return tv_tensors.wrap(output, like=inpt, canvas_size=canvas_size)
 
 
 def crop_bounding_boxes(
@@ -1880,20 +1628,6 @@ def crop_bounding_boxes(
     )
 
 
-@_register_kernel_internal(crop, tv_tensors.BoundingBoxes, tv_tensor_wrapper=False)
-def _crop_bounding_boxes_dispatch(
-    inpt: tv_tensors.BoundingBoxes, top: int, left: int, height: int, width: int
-) -> tv_tensors.BoundingBoxes:
-    output, canvas_size = crop_bounding_boxes(
-        inpt.as_subclass(torch.Tensor),
-        format=inpt.format,
-        top=top,
-        left=left,
-        height=height,
-        width=width,
-        clamping_mode=inpt.clamping_mode,
-    )
-    return tv_tensors.wrap(output, like=inpt, canvas_size=canvas_size)
 
 
 @_register_kernel_internal(crop, tv_tensors.Mask)
@@ -2024,18 +1758,6 @@ def perspective_image(
     return _apply_grid_transform(image, grid, interpolation.value, fill=fill)
 
 
-@_register_kernel_internal(perspective, PIL.Image.Image)
-def _perspective_image_pil(
-    image: PIL.Image.Image,
-    startpoints: Optional[list[list[int]]],
-    endpoints: Optional[list[list[int]]],
-    interpolation: Union[str, InterpolationMode, int] = InterpolationMode.BILINEAR,
-    fill: _FillTypeJIT = None,
-    coefficients: Optional[list[float]] = None,
-) -> PIL.Image.Image:
-    perspective_coeffs = _perspective_coefficients(startpoints, endpoints, coefficients)
-    interpolation = _check_interpolation(interpolation)
-    return _FP.perspective(image, perspective_coeffs, interpolation=pil_modes_mapping[interpolation], fill=fill)
 
 
 def perspective_keypoints(
@@ -2070,22 +1792,6 @@ def perspective_keypoints(
     return transformed_points.to(keypoints.dtype).reshape(original_shape)
 
 
-@_register_kernel_internal(perspective, tv_tensors.KeyPoints, tv_tensor_wrapper=False)
-def _perspective_keypoints_dispatch(
-    inpt: tv_tensors.KeyPoints,
-    startpoints: Optional[list[list[int]]],
-    endpoints: Optional[list[list[int]]],
-    coefficients: Optional[list[float]] = None,
-    **kwargs,
-) -> tv_tensors.KeyPoints:
-    output = perspective_keypoints(
-        inpt.as_subclass(torch.Tensor),
-        canvas_size=inpt.canvas_size,
-        startpoints=startpoints,
-        endpoints=endpoints,
-        coefficients=coefficients,
-    )
-    return tv_tensors.wrap(output, like=inpt)
 
 
 def perspective_bounding_boxes(
@@ -2202,24 +1908,6 @@ def _compute_perspective_thetas(
     return theta1, theta2
 
 
-@_register_kernel_internal(perspective, tv_tensors.BoundingBoxes, tv_tensor_wrapper=False)
-def _perspective_bounding_boxes_dispatch(
-    inpt: tv_tensors.BoundingBoxes,
-    startpoints: Optional[list[list[int]]],
-    endpoints: Optional[list[list[int]]],
-    coefficients: Optional[list[float]] = None,
-    **kwargs,
-) -> tv_tensors.BoundingBoxes:
-    output = perspective_bounding_boxes(
-        inpt.as_subclass(torch.Tensor),
-        format=inpt.format,
-        canvas_size=inpt.canvas_size,
-        startpoints=startpoints,
-        endpoints=endpoints,
-        coefficients=coefficients,
-        clamping_mode=inpt.clamping_mode,
-    )
-    return tv_tensors.wrap(output, like=inpt)
 
 
 def perspective_mask(
@@ -2245,23 +1933,6 @@ def perspective_mask(
     return output
 
 
-@_register_kernel_internal(perspective, tv_tensors.Mask, tv_tensor_wrapper=False)
-def _perspective_mask_dispatch(
-    inpt: tv_tensors.Mask,
-    startpoints: Optional[list[list[int]]],
-    endpoints: Optional[list[list[int]]],
-    fill: _FillTypeJIT = None,
-    coefficients: Optional[list[float]] = None,
-    **kwargs,
-) -> tv_tensors.Mask:
-    output = perspective_mask(
-        inpt.as_subclass(torch.Tensor),
-        startpoints=startpoints,
-        endpoints=endpoints,
-        fill=fill,
-        coefficients=coefficients,
-    )
-    return tv_tensors.wrap(output, like=inpt)
 
 
 @_register_kernel_internal(perspective, tv_tensors.Video)
@@ -2339,16 +2010,6 @@ def elastic_image(
     return output
 
 
-@_register_kernel_internal(elastic, PIL.Image.Image)
-def _elastic_image_pil(
-    image: PIL.Image.Image,
-    displacement: torch.Tensor,
-    interpolation: Union[str, InterpolationMode, int] = InterpolationMode.BILINEAR,
-    fill: _FillTypeJIT = None,
-) -> PIL.Image.Image:
-    t_img = pil_to_tensor(image)
-    output = elastic_image(t_img, displacement, interpolation=interpolation, fill=fill)
-    return to_pil_image(output, mode=image.mode)
 
 
 def _create_identity_grid(size: tuple[int, int], device: torch.device, dtype: torch.dtype) -> torch.Tensor:
@@ -2399,10 +2060,6 @@ def elastic_keypoints(
     return transformed_points.to(keypoints.dtype).reshape(original_shape)
 
 
-@_register_kernel_internal(elastic, tv_tensors.KeyPoints, tv_tensor_wrapper=False)
-def _elastic_keypoints_dispatch(inpt: tv_tensors.KeyPoints, displacement: torch.Tensor, **kwargs):
-    output = elastic_keypoints(inpt.as_subclass(torch.Tensor), canvas_size=inpt.canvas_size, displacement=displacement)
-    return tv_tensors.wrap(output, like=inpt)
 
 
 def elastic_bounding_boxes(
@@ -2473,18 +2130,6 @@ def elastic_bounding_boxes(
     ).reshape(original_shape)
 
 
-@_register_kernel_internal(elastic, tv_tensors.BoundingBoxes, tv_tensor_wrapper=False)
-def _elastic_bounding_boxes_dispatch(
-    inpt: tv_tensors.BoundingBoxes, displacement: torch.Tensor, **kwargs
-) -> tv_tensors.BoundingBoxes:
-    output = elastic_bounding_boxes(
-        inpt.as_subclass(torch.Tensor),
-        format=inpt.format,
-        canvas_size=inpt.canvas_size,
-        displacement=displacement,
-        clamping_mode=inpt.clamping_mode,
-    )
-    return tv_tensors.wrap(output, like=inpt)
 
 
 def elastic_mask(
@@ -2506,12 +2151,6 @@ def elastic_mask(
     return output
 
 
-@_register_kernel_internal(elastic, tv_tensors.Mask, tv_tensor_wrapper=False)
-def _elastic_mask_dispatch(
-    inpt: tv_tensors.Mask, displacement: torch.Tensor, fill: _FillTypeJIT = None, **kwargs
-) -> tv_tensors.Mask:
-    output = elastic_mask(inpt.as_subclass(torch.Tensor), displacement=displacement, fill=fill)
-    return tv_tensors.wrap(output, like=inpt)
 
 
 @_register_kernel_internal(elastic, tv_tensors.Video)
@@ -2583,21 +2222,6 @@ def center_crop_image(image: torch.Tensor, output_size: list[int]) -> torch.Tens
     return image[..., crop_top : (crop_top + crop_height), crop_left : (crop_left + crop_width)]
 
 
-@_register_kernel_internal(center_crop, PIL.Image.Image)
-def _center_crop_image_pil(image: PIL.Image.Image, output_size: list[int]) -> PIL.Image.Image:
-    crop_height, crop_width = _center_crop_parse_output_size(output_size)
-    image_height, image_width = _get_size_image_pil(image)
-
-    if crop_height > image_height or crop_width > image_width:
-        padding_ltrb = _center_crop_compute_padding(crop_height, crop_width, image_height, image_width)
-        image = _pad_image_pil(image, padding_ltrb, fill=0)
-
-        image_height, image_width = _get_size_image_pil(image)
-        if crop_width == image_width and crop_height == image_height:
-            return image
-
-    crop_top, crop_left = _center_crop_compute_crop_anchor(crop_height, crop_width, image_height, image_width)
-    return _crop_image_pil(image, crop_top, crop_left, crop_height, crop_width)
 
 
 def center_crop_keypoints(inpt: torch.Tensor, canvas_size: tuple[int, int], output_size: list[int]):
@@ -2606,12 +2230,6 @@ def center_crop_keypoints(inpt: torch.Tensor, canvas_size: tuple[int, int], outp
     return crop_keypoints(inpt, top=crop_top, left=crop_left, height=crop_height, width=crop_width)
 
 
-@_register_kernel_internal(center_crop, tv_tensors.KeyPoints, tv_tensor_wrapper=False)
-def _center_crop_keypoints_dispatch(inpt: tv_tensors.KeyPoints, output_size: list[int]) -> tv_tensors.KeyPoints:
-    output, canvas_size = center_crop_keypoints(
-        inpt.as_subclass(torch.Tensor), canvas_size=inpt.canvas_size, output_size=output_size
-    )
-    return tv_tensors.wrap(output, like=inpt, canvas_size=canvas_size)
 
 
 def center_crop_bounding_boxes(
@@ -2634,18 +2252,6 @@ def center_crop_bounding_boxes(
     )
 
 
-@_register_kernel_internal(center_crop, tv_tensors.BoundingBoxes, tv_tensor_wrapper=False)
-def _center_crop_bounding_boxes_dispatch(
-    inpt: tv_tensors.BoundingBoxes, output_size: list[int]
-) -> tv_tensors.BoundingBoxes:
-    output, canvas_size = center_crop_bounding_boxes(
-        inpt.as_subclass(torch.Tensor),
-        format=inpt.format,
-        canvas_size=inpt.canvas_size,
-        output_size=output_size,
-        clamping_mode=inpt.clamping_mode,
-    )
-    return tv_tensors.wrap(output, like=inpt, canvas_size=canvas_size)
 
 
 @_register_kernel_internal(center_crop, tv_tensors.Mask)
@@ -2723,41 +2329,8 @@ def resized_crop_image(
     return resize_image(image, size, interpolation=interpolation, antialias=antialias)
 
 
-def _resized_crop_image_pil(
-    image: PIL.Image.Image,
-    top: int,
-    left: int,
-    height: int,
-    width: int,
-    size: list[int],
-    interpolation: Union[str, InterpolationMode, int] = InterpolationMode.BILINEAR,
-) -> PIL.Image.Image:
-    image = _crop_image_pil(image, top, left, height, width)
-    return _resize_image_pil(image, size, interpolation=interpolation)
 
 
-@_register_kernel_internal(resized_crop, PIL.Image.Image)
-def _resized_crop_image_pil_dispatch(
-    image: PIL.Image.Image,
-    top: int,
-    left: int,
-    height: int,
-    width: int,
-    size: list[int],
-    interpolation: Union[str, InterpolationMode, int] = InterpolationMode.BILINEAR,
-    antialias: Optional[bool] = True,
-) -> PIL.Image.Image:
-    if antialias is False:
-        warnings.warn("Anti-alias option is always applied for PIL Image input. Argument antialias is ignored.")
-    return _resized_crop_image_pil(
-        image,
-        top=top,
-        left=left,
-        height=height,
-        width=width,
-        size=size,
-        interpolation=interpolation,
-    )
 
 
 def resized_crop_keypoints(
@@ -2772,14 +2345,6 @@ def resized_crop_keypoints(
     return resize_keypoints(keypoints, size=size, canvas_size=canvas_size)
 
 
-@_register_kernel_internal(resized_crop, tv_tensors.KeyPoints, tv_tensor_wrapper=False)
-def _resized_crop_keypoints_dispatch(
-    inpt: tv_tensors.BoundingBoxes, top: int, left: int, height: int, width: int, size: list[int], **kwargs
-):
-    output, canvas_size = resized_crop_keypoints(
-        inpt.as_subclass(torch.Tensor), top=top, left=left, height=height, width=width, size=size
-    )
-    return tv_tensors.wrap(output, like=inpt, canvas_size=canvas_size)
 
 
 def resized_crop_bounding_boxes(
@@ -2800,21 +2365,6 @@ def resized_crop_bounding_boxes(
     )
 
 
-@_register_kernel_internal(resized_crop, tv_tensors.BoundingBoxes, tv_tensor_wrapper=False)
-def _resized_crop_bounding_boxes_dispatch(
-    inpt: tv_tensors.BoundingBoxes, top: int, left: int, height: int, width: int, size: list[int], **kwargs
-) -> tv_tensors.BoundingBoxes:
-    output, canvas_size = resized_crop_bounding_boxes(
-        inpt.as_subclass(torch.Tensor),
-        format=inpt.format,
-        top=top,
-        left=left,
-        height=height,
-        width=width,
-        size=size,
-        clamping_mode=inpt.clamping_mode,
-    )
-    return tv_tensors.wrap(output, like=inpt, canvas_size=canvas_size)
 
 
 def resized_crop_mask(
@@ -2829,14 +2379,6 @@ def resized_crop_mask(
     return resize_mask(mask, size)
 
 
-@_register_kernel_internal(resized_crop, tv_tensors.Mask, tv_tensor_wrapper=False)
-def _resized_crop_mask_dispatch(
-    inpt: tv_tensors.Mask, top: int, left: int, height: int, width: int, size: list[int], **kwargs
-) -> tv_tensors.Mask:
-    output = resized_crop_mask(
-        inpt.as_subclass(torch.Tensor), top=top, left=left, height=height, width=width, size=size
-    )
-    return tv_tensors.wrap(output, like=inpt)
 
 
 @_register_kernel_internal(resized_crop, tv_tensors.Video)
@@ -2902,23 +2444,6 @@ def five_crop_image(
     return tl, tr, bl, br, center
 
 
-@_register_five_ten_crop_kernel_internal(five_crop, PIL.Image.Image)
-def _five_crop_image_pil(
-    image: PIL.Image.Image, size: list[int]
-) -> tuple[PIL.Image.Image, PIL.Image.Image, PIL.Image.Image, PIL.Image.Image, PIL.Image.Image]:
-    crop_height, crop_width = _parse_five_crop_size(size)
-    image_height, image_width = _get_size_image_pil(image)
-
-    if crop_width > image_width or crop_height > image_height:
-        raise ValueError(f"Requested crop size {size} is bigger than input size {(image_height, image_width)}")
-
-    tl = _crop_image_pil(image, 0, 0, crop_height, crop_width)
-    tr = _crop_image_pil(image, 0, image_width - crop_width, crop_height, crop_width)
-    bl = _crop_image_pil(image, image_height - crop_height, 0, crop_height, crop_width)
-    br = _crop_image_pil(image, image_height - crop_height, image_width - crop_width, crop_height, crop_width)
-    center = _center_crop_image_pil(image, [crop_height, crop_width])
-
-    return tl, tr, bl, br, center
 
 
 @_register_five_ten_crop_kernel_internal(five_crop, tv_tensors.Video)
@@ -2980,31 +2505,6 @@ def ten_crop_image(
     return non_flipped + flipped
 
 
-@_register_five_ten_crop_kernel_internal(ten_crop, PIL.Image.Image)
-def _ten_crop_image_pil(
-    image: PIL.Image.Image, size: list[int], vertical_flip: bool = False
-) -> tuple[
-    PIL.Image.Image,
-    PIL.Image.Image,
-    PIL.Image.Image,
-    PIL.Image.Image,
-    PIL.Image.Image,
-    PIL.Image.Image,
-    PIL.Image.Image,
-    PIL.Image.Image,
-    PIL.Image.Image,
-    PIL.Image.Image,
-]:
-    non_flipped = _five_crop_image_pil(image, size)
-
-    if vertical_flip:
-        image = _vertical_flip_image_pil(image)
-    else:
-        image = _horizontal_flip_image_pil(image)
-
-    flipped = _five_crop_image_pil(image, size)
-
-    return non_flipped + flipped
 
 
 @_register_five_ten_crop_kernel_internal(ten_crop, tv_tensors.Video)
